@@ -1,20 +1,20 @@
 #!/usr/bin/env bash
 
-# Sử dụng mã HTML &#x0a; để đẩy chữ xuống dưới Icon
-# Sử dụng thẻ span để tăng kích thước Icon lên 30
-power="<span font='JetBrainsMono Nerd Font 30'></span>&#x0a;Power"
-reboot="<span font='JetBrainsMono Nerd Font 30'></span>&#x0a;Reboot"
-lock="<span font='JetBrainsMono Nerd Font 30'></span>&#x0a;Lock"
-sleep="<span font='JetBrainsMono Nerd Font 30'></span>&#x0a;Sleep"
-logout="<span font='JetBrainsMono Nerd Font 30'></span>&#x0a;Logout"
+# --- 1. CẤU HÌNH GIAO DIỆN ---
+power="<span font='JetBrainsMono Nerd Font 18'></span>"
+reboot="<span font='JetBrainsMono Nerd Font 18'></span>"
+lock="<span font='JetBrainsMono Nerd Font 18'></span>"
+sleep_btn="<span font='JetBrainsMono Nerd Font 18'></span>"
+logout="<span font='JetBrainsMono Nerd Font 18'></span>"
 
-# Gom nhóm các tùy chọn lại, tách nhau bằng \n (chuẩn mặc định của Rofi)
-options="$power\n$reboot\n$lock\n$sleep\n$logout"
+options="$power\n$reboot\n$lock\n$sleep_btn\n$logout"
 
-# Gọi Rofi (Bỏ cờ -sep đi để tránh lỗi)
-chosen=$(echo -e "$options" | rofi -dmenu -markup-rows -format 'i' -theme ~/.config/rofi/powermenu.rasi)
+# --- 2. HIỂN THỊ ROFI (TIMEOUT & TOGGLE) ---
+# Tự tắt sau 5s bằng 'timeout 5'
+# Gán phím Super+p thành lệnh Cancel (Thoát) trực tiếp vào trong Rofi
+chosen=$(echo -e "$options" | timeout 8 rofi -dmenu -markup-rows -format 'i' -kb-cancel "Escape,Super+p" -theme ~/.config/rofi/powermenu.rasi)
 
-# Xử lý lệnh theo số thứ tự (index từ 0 đến 4)
+# --- 3. THỰC THI LỆNH ---
 case $chosen in
     0) systemctl poweroff ;;
     1) systemctl reboot ;;

@@ -1,0 +1,81 @@
+/**
+ * Greenclip Rofi Theme 
+ * Style: Catppuccin Mocha + Glassmorphism + Pill Input
+ */
+
+* {
+    /* Catppuccin Mocha Colors */
+    base: rgba(30, 30, 46, 0.75); /* Màu nền Crust/Base có độ trong suốt 75% */
+    surface0: #313244;
+    overlay0: #6c7086;
+    blue: #89b4fa;
+    text: #cdd6f4;
+    
+    background-color: transparent;
+    text-color: @text;
+    margin: 0;
+    padding: 0;
+    spacing: 0;
+}
+
+window {
+    width: 600px;
+    background-color: @base;
+    border: 2px solid;
+    border-color: @blue;
+    border-radius: 13px; /* Đồng bộ với góc bo của picom */
+    padding: 20px;
+}
+
+mainbox {
+    spacing: 15px;
+    children: [ inputbar, listview ];
+}
+
+/* Giao diện Pill Input */
+inputbar {
+    background-color: @surface0;
+    border-radius: 50px; /* Bo tròn hoàn toàn thành dạng viên thuốc */
+    padding: 12px 20px;
+    spacing: 15px;
+    children: [ prompt, entry ];
+}
+
+prompt {
+    text-color: @blue;
+    font: "sans-serif bold 12";
+}
+
+entry {
+    placeholder: "Tìm kiếm trong clipboard...";
+    placeholder-color: @overlay0;
+    text-color: @text;
+    vertical-align: 0.5;
+}
+
+/* Danh sách lịch sử */
+listview {
+    columns: 1;
+    lines: 8;
+    spacing: 5px;
+    cycle: true;
+    dynamic: true;
+    scrollbar: false;
+}
+
+element {
+    padding: 10px 15px;
+    border-radius: 8px;
+    background-color: transparent;
+}
+
+element selected.normal {
+    background-color: @blue;
+    text-color: #1e1e2e; /* Chữ màu tối trên nền accent */
+}
+
+element-text {
+    vertical-align: 0.5;
+    highlight: bold #f38ba8; /* Highlight màu đỏ (Red) khi search text */
+    text-color: inherit;
+}

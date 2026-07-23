@@ -21,6 +21,7 @@ picom --config ~/.config/picom/picom.conf &
 ~/.config/polybar/launch.sh &
 pgrep -x dunst > /dev/null || dunst &
 ~/flameshot-13.3.AppImage &
+greenclip daemon &
 
 # =========================================================
 # 2. WORKSPACE & MONITORS - Cấu hình không gian làm việc
@@ -64,6 +65,7 @@ bspc rule -a Screenkey manage=off
 bspc rule -a Flameshot state=floating
 bspc rule -a flameshot state=floating
 bspc rule -a mpv state=floating center=true
+bspc rule -a obsidian state=floating rectangle=1200x800+360+150
 
 # Bổ sung một số rule chuẩn cho nhu cầu chung
 bspc rule -a Pavucontrol state=floating center=true  # Trình quản lý âm lượng luôn nổi ở giữa

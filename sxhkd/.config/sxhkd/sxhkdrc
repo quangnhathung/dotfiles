@@ -142,7 +142,7 @@ super + Next
 super + shift + Next
     ~/.local/bin/wallpaper.sh random
 # dynamic island
-super + shift + b
+super + b
     ~/.config/polybar/peek.sh
 
 # Tăng âm lượng
@@ -170,3 +170,12 @@ super + Print
 
 Print
 	~/flameshot-13.3.AppImage gui --accept-on-select -p ~/images/Screenshots -c
+
+# power menu
+super + p
+	~/.local/bin/powermenu.sh
+
+# clip board
+# Clipboard manager (Greenclip via Rofi)
+super + v
+    rofi -modi "clipboard:greenclip print" -show clipboard -run-command '{cmd}' -theme ~/.config/rofi/greenclip.rasi && sleep 0.2 && xdotool key Shift+Insert

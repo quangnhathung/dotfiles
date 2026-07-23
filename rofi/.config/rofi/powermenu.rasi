@@ -1,17 +1,19 @@
 /* =========================================================
-   ROFI POWER MENU - BỐ CỤC LƯỚI (GRID) 100% AN TOÀN
+   ROFI POWER MENU - BỐ CỤC DỌC (VERTICAL) BÊN TRÁI
    ========================================================= */
 configuration {
     show-icons: false;
 }
 
 * {
-    /* Bảng màu chuẩn Catppuccin của bạn */
-    bg:          #1e1e2e;    /* Nền chính */
-    bg-selected: #89b4fa;    /* Nền xanh khi chọn */
-    fg:          #cdd6f4;    /* Chữ trắng */
-    fg-selected: #11111b;    /* Chữ đen khi chọn */
-    border-col:  #89b4fa;    /* Viền xanh */
+    bg:          #1e1e2e;
+    bg-selected: #ffffff;
+    fg:          #c5cde9;
+    fg-selected: #11111b;
+    border-col:  #ebebeb;
+    
+    /* Thêm dòng này: Màu Catppuccin Mocha với 60% độ mờ (Opacity) */
+    bg-overlay:  rgba(30, 30, 46, 0.6); 
 
     background-color: transparent;
     text-color: @fg;
@@ -22,13 +24,17 @@ configuration {
    CỬA SỔ CHÍNH
    ========================================================= */
 window {
-    width: 650px;
-    location: center;
+    width: 110px;           /* [ĐÃ SỬA] Thu nhỏ chiều rộng để vừa vặn với 1 cột Icon */
+    location: west;         /* [ĐĐ SỬA] Căn sang lề trái (chính giữa chiều dọc) */
+    x-offset: 20px;         /* [THÊM] Đẩy menu ra khỏi mép viền màn hình 20px cho đẹp mắt */
+    y-offset: 0px;
+
     background-color: @bg;
     border: 2px solid;
     border-color: @border-col;
     border-radius: 12px;
-    padding: 20px;
+    padding: 15px 10px;
+    background-image: url("/home/quangnhathung/images/Theme/menu.jpeg", width);
 }
 
 /* Ẩn thanh tìm kiếm, chỉ hiện danh sách */
@@ -37,11 +43,11 @@ mainbox {
 }
 
 /* =========================================================
-   DANH SÁCH (Sử dụng 5 cột, 1 hàng)
+   DANH SÁCH (Sử dụng 1 cột, 5 hàng để render dọc)
    ========================================================= */
 listview {
-    columns: 5;
-    lines: 1;
+    columns: 1;             /* [ĐÃ SỬA] Chuyển thành 1 cột */
+    lines: 5;               /* [ĐÃ SỬA] Hiển thị đủ 5 hàng cho 5 nút */
     cycle: true;
     dynamic: true;
     scrollbar: false;
@@ -54,12 +60,12 @@ listview {
    ========================================================= */
 element {
     orientation: vertical;
-    padding: 20px 0px;
+    padding: 15px 0px;      /* Tinh chỉnh lại padding cho cân đối với chiều dọc */
     border-radius: 10px;
 }
 
 element-text {
-    horizontal-align: 0.5; /* Căn giữa nội dung */
+    horizontal-align: 0.5;  /* Căn giữa Icon trong ô */
     vertical-align: 0.5;
     cursor: pointer;
 }

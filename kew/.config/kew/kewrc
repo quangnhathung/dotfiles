@@ -8,7 +8,7 @@ hideLogo=0
 hideHelp=0
 hideTimeStatus=0
 hideFooter=0
-hideSideCover=0
+hideSideCover=1
 mprisEnabled=1
 
 # Delay when drawing title in track view, set to 0 to have no delay.
@@ -58,8 +58,8 @@ colorMode=0
 
 [track cover]
 
-coverEnabled=1
-coverAnsi=1
+coverEnabled=0
+coverAnsi=0
 
 
 [mouse]
