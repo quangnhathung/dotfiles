@@ -325,27 +325,26 @@ Hệ thống sử dụng bảng màu **Catppuccin Mocha** chính, phối một p
 
 ## Phím Tắt
 
-### Radial menu (GTK4 / X11)
+### Radial window switcher (GTK4 / X11)
 
-Giữ **Super + G** để mở vòng tròn giữa màn hình đang focus. Rê chuột chọn một
-trong tám hướng rồi thả **G hoặc Super** để chạy. Con trỏ giữ nguyên vị trí;
-menu chỉ chọn theo chuột sau khi bạn rê. Thả khi chưa chọn, rê vào tâm/vùng
-ngoài vòng, nhấn **Escape** hoặc chuột phải để hủy.
+Giữ **Super + G** để xem các cửa sổ đang mở trên **mọi workspace**, giữa màn
+hình đang focus. Mỗi cửa sổ có một mục riêng với icon ứng dụng, tiêu đề và
+workspace; rê chuột để xem hiệu ứng nâng nổi và tiêu đề đầy đủ bên dưới vòng.
 
-Phím **1–8** chọn hướng; **Tab / Shift+Tab / trái / phải** chuyển lựa chọn.
-**Enter** hoặc nhấp trái xác nhận. Khi xác nhận sớm, menu đợi bạn nhả tổ hợp
-Super+G trước khi mở ứng dụng/menu phụ.
+Danh sách xếp theo lần dùng gần nhất, cửa sổ hiện tại ở cuối. Menu chọn sẵn
+cửa sổ dùng trước đó: nhấn rồi thả **G hoặc Super** để chuyển nhanh như Alt+Tab.
+Con trỏ giữ nguyên vị trí và chỉ ghi đè lựa chọn sau khi bạn rê chuột. Rê vào
+tâm/vùng ngoài vòng để bỏ chọn; **Escape** hoặc chuột phải hủy và trả focus.
 
-| Hướng (từ trên, theo chiều kim đồng hồ) | Hành động |
-|---|---|
-| 1. Browser | Chọn profile bằng `chrome-picker.sh` |
-| 2. Code | VS Code |
-| 3. Terminal | Alacritty |
-| 4. Files | Thunar tại thư mục home |
-| 5. Clipboard | Greenclip/Rofi, dán về cửa sổ trước đó |
-| 6. Screenshot | Flameshot chọn vùng |
-| 7. Workspace | Chọn desktop trên màn hình hiện tại bằng Rofi |
-| 8. System | Power menu hiện có |
+Số cung phụ thuộc số cửa sổ: tối đa **10 mục/trang**. **Cuộn chuột** hoặc
+**PageUp/PageDown** đổi trang; **Tab / Shift+Tab / trái / phải** duyệt liên tục
+qua các trang. Phím **1–9, 0** chọn mục 1–10 trên trang hiện tại; **Enter**
+hoặc nhấp trái xác nhận. Menu đợi nhả tổ hợp Super+G trước khi chuyển focus.
+
+Chọn cửa sổ trên workspace khác sẽ tự chuyển tới đó; cửa sổ ẩn được hiện lại.
+Danh sách chụp lại mỗi lần mở và không đổi vị trí trong lúc chọn. Nếu cửa sổ
+đã đóng, menu báo nhẹ và trả focus ban đầu. Không có cửa sổ thì menu hiện
+trạng thái trống; một cửa sổ thì chỉ hiện một mục.
 
 Chương trình: `local/.local/bin/radial-menu`, dùng `/usr/bin/python`, GTK4,
 PyGObject, Cairo và libX11 có sẵn; không dùng Python từ pyenv. Cấu hình trong
@@ -354,9 +353,10 @@ repo được liên kết bằng Stow như các script khác. Reload sxhkd sau k
 ```bash
 pkill -USR1 -x sxhkd
 pkill -USR1 -x picom         # nạp quy tắc riêng để overlay không zoom/fade
-radial-menu --check          # kiểm tra thư viện và lệnh hành động
-radial-menu --dry-run        # thử chọn, chỉ in kết quả, không chạy hành động
+radial-menu --check          # kiểm tra thư viện và công cụ chuyển cửa sổ
+radial-menu --dry-run        # in window ID + tiêu đề, không chuyển cửa sổ
 radial-menu                  # mở bằng lệnh, Enter/click xác nhận
+PYTHONDONTWRITEBYTECODE=1 /usr/bin/python -m unittest discover -s tests -v
 ```
 
 Binding `super + ~g` dùng lệnh đồng bộ (`;`) với `--hold --sxhkd` để chuyển

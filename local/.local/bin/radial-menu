@@ -1,8 +1,11 @@
 #!/usr/bin/python
-"""Catppuccin radial launcher for bspwm/X11. No extra Python packages required."""
+"""Catppuccin radial window switcher for bspwm/X11."""
 import argparse
+import ast
 import ctypes as C
+from dataclasses import dataclass
 import fcntl
+import json
 import math
 import logging
 from logging.handlers import RotatingFileHandler
@@ -15,10 +18,95 @@ import sys
 import time
 
 
-LABELS = ('Browser', 'Code', 'Terminal', 'Files', 'Clipboard', 'Screenshot', 'Workspace', 'System')
-ICONS = ('\uf0ac', '\uf121', '\uf120', '\uf07b', '\uf0ea', '\uf030', '\uf009', '\uf011')
-HOME = Path.home()
-BIN = HOME / '.local/bin'
+PAGE_SIZE = 10
+
+
+@dataclass(frozen=True)
+class WindowItem:
+    id: int
+    app: str
+    instance: str
+    title: str
+    workspace: str
+    hidden: bool
+
+
+def ordered_windows(state):
+    """Return managed clients in MRU order, with the focused client last."""
+    clients = {}
+    current = None
+    for monitor in state.get('monitors', []):
+        for desktop in monitor.get('desktops', []):
+            if monitor['id'] == state.get('focusedMonitorId') and desktop['id'] == monitor.get('focusedDesktopId'):
+                current = desktop.get('focusedNodeId')
+            pending = [desktop.get('root')]
+            while pending:
+                node = pending.pop()
+                if not node:
+                    continue
+                client = node.get('client')
+                if client and client.get('className') != 'RadialMenu':
+                    app = client.get('className') or client.get('instanceName') or 'Window'
+                    clients[node['id']] = WindowItem(node['id'], app, client.get('instanceName', ''),
+                                                     app, desktop.get('name', '?'), node.get('hidden', False))
+                pending.extend([node.get('secondChild'), node.get('firstChild')])
+    ids = []
+    for value in ([h.get('nodeId') for h in reversed(state.get('focusHistory', []))]
+                  + list(reversed(state.get('stackingList', []))) + list(clients)):
+        if value in clients and value != current and value not in ids:
+            ids.append(value)
+    if current in clients:
+        ids.append(current)
+    return [clients[value] for value in ids], current
+
+
+def window_title(item):
+    try:
+        result = subprocess.run(['xprop', '-id', hex(item.id), '-notype', '_NET_WM_NAME', 'WM_NAME'],
+                                capture_output=True, text=True, errors='replace', timeout=0.4)
+        for line in result.stdout.splitlines():
+            if ' = ' not in line:
+                continue
+            value = line.split(' = ', 1)[1]
+            try:
+                title = ast.literal_eval(value)
+            except (ValueError, SyntaxError):
+                title = value.strip('"')
+            if isinstance(title, str) and title.strip():
+                return ' '.join(title.split())
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return item.app
+
+
+def snapshot_windows():
+    from dataclasses import replace
+    state = json.loads(subprocess.check_output(['bspc', 'wm', '-d'], text=True, timeout=2))
+    items, current = ordered_windows(state)
+    return [replace(item, title=window_title(item)) for item in items], current
+
+
+def focus_window(window_id):
+    # Re-query because the selected window may have closed or moved while open.
+    result = subprocess.run(['bspc', 'query', '-T', '-n', hex(window_id)], capture_output=True, text=True)
+    if result.returncode:
+        notify('Cửa sổ đã đóng; hãy mở lại menu để cập nhật danh sách.')
+        return False
+    node = json.loads(result.stdout)
+    if not node.get('client'):
+        return False
+    if node.get('hidden'):
+        result = subprocess.run(['bspc', 'node', hex(window_id), '-g', 'hidden=off'], capture_output=True)
+        if result.returncode:
+            notify('Cửa sổ đã đóng hoặc không thể hiện lại.')
+            return False
+    result = subprocess.run(['bspc', 'node', hex(window_id), '-f'], capture_output=True, text=True)
+    if result.returncode:
+        notify('Không thể chuyển tới cửa sổ đã chọn.')
+        return False
+    # bspwm can already consider this node focused while the overlay owns X focus.
+    subprocess.run(['xdotool', 'windowfocus', hex(window_id)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return True
 
 
 def configure_logging():
@@ -31,12 +119,13 @@ def configure_logging():
     return runtime
 
 
-def sector(x, y, cx, cy, inner, outer):
+def sector(x, y, cx, cy, inner, outer, count):
     """Clockwise, starting at north; boundaries belong to the next sector."""
     dx, dy = x - cx, y - cy
-    if not inner <= math.hypot(dx, dy) <= outer:
+    if count <= 0 or not inner <= math.hypot(dx, dy) <= outer:
         return None
-    return int(((math.atan2(dy, dx) + math.pi / 2 + math.pi / 8) % math.tau) / (math.pi / 4)) % 8
+    step = math.tau / count
+    return int(((math.atan2(dy, dx) + math.pi / 2 + step / 2) % math.tau) / step) % count
 
 
 def launch(argv, **kwargs):
@@ -50,57 +139,6 @@ def notify(message):
         launch(['notify-send', '-a', 'Radial Menu', 'Radial Menu', message])
     except OSError:
         pass
-
-
-def dispatch(index, monitor):
-    """Runs after the overlay exits, so menus inherit neither its grabs nor Super."""
-    process = None
-    if index == 0:
-        process = launch([BIN / 'chrome-picker.sh'])
-    elif index == 1:
-        process = launch(['code'])
-    elif index == 2:
-        process = launch(['alacritty'])
-    elif index == 3:
-        process = launch(['thunar', HOME])
-    elif index == 4:
-        result = subprocess.run([
-            'rofi', '-modi', 'clipboard:greenclip print', '-show', 'clipboard',
-            '-run-command', '{cmd}', '-theme', str(HOME / '.config/rofi/greenclip.rasi'),
-        ], check=False)
-        if result.returncode == 0:
-            time.sleep(0.2)
-            subprocess.run(['xdotool', 'key', 'Shift+Insert'], check=True)
-        elif result.returncode != 1:
-            raise RuntimeError(f'Clipboard menu exited with status {result.returncode}')
-    elif index == 5:
-        shot = HOME / 'flameshot-13.3.AppImage'
-        if not os.access(shot, os.X_OK):
-            raise RuntimeError(f'Không tìm thấy Flameshot: {shot}')
-        process = launch([shot, 'gui'])
-    elif index == 6:
-        ids = subprocess.check_output(['bspc', 'query', '-D', '-m', monitor], text=True).splitlines()
-        current = subprocess.check_output(['bspc', 'query', '-D', '-d', 'focused'], text=True).strip()
-        names = [subprocess.check_output(['bspc', 'query', '-D', '-d', d, '--names'], text=True).strip() for d in ids]
-        args = ['rofi', '-dmenu', '-i', '-no-custom', '-format', 'i', '-p', 'Workspace',
-                '-theme', str(HOME / '.config/rofi/config.rasi')]
-        if current in ids:
-            args += ['-a', str(ids.index(current)), '-selected-row', str(ids.index(current))]
-        result = subprocess.run(args, input='\n'.join(names), capture_output=True, text=True)
-        if result.returncode == 0:
-            selected = int(result.stdout.strip())
-            if not 0 <= selected < len(ids):
-                raise RuntimeError('Workspace selection out of range')
-            subprocess.run(['bspc', 'desktop', '-f', ids[selected]], check=True)
-        elif result.returncode != 1:
-            raise RuntimeError(result.stderr.strip() or 'Workspace menu failed')
-    elif index == 7:
-        process = launch([BIN / 'powermenu.sh'])
-    if process is not None:
-        status = process.wait()
-        # Existing Rofi helper scripts use 1 when their menu is cancelled.
-        if status and not (index in (0, 7) and status == 1):
-            raise RuntimeError(f'{LABELS[index]} exited with status {status}')
 
 
 class KeyEvent(C.Structure):
@@ -195,11 +233,15 @@ class X11:
         self.lib.XCloseDisplay(self.display)
 
 
-def run(args, x, handoff=None):
+def run(args, x, items, handoff=None):
+    import cairo
+    import io
     import gi
     gi.require_version('Gtk', '4.0')
     gi.require_version('GdkX11', '4.0')
-    from gi.repository import Gtk, Gdk, GLib, GLibUnix, Pango, PangoCairo
+    gi.require_version('GioUnix', '2.0')
+    gi.require_version('GdkPixbuf', '2.0')
+    from gi.repository import Gtk, Gdk, GLib, GLibUnix, Pango, PangoCairo, Gio, GioUnix, GdkPixbuf
 
     Gtk.init()
     display = Gdk.Display.get_default()
@@ -216,10 +258,14 @@ def run(args, x, handoff=None):
     scale = monitor.get_scale_factor()
     width, height = geometry.width, geometry.height
     cx, cy = width / 2, height / 2
-    radius = min(240, width * 0.43, height * 0.40)
+    radius = min(280, width * 0.43, height * 0.38)
     inner = radius * 0.32
-    selection = None
-    hover_levels = [0.0] * 8
+    selection = 0 if items else None
+    page = 0
+    pages = max(1, math.ceil(len(items) / PAGE_SIZE))
+    hover_levels = [0.0] * len(items)
+    if items:
+        hover_levels[0] = 1.0
     animation_id = None
     animation_time = 0
     outcome = None
@@ -242,6 +288,32 @@ def run(args, x, handoff=None):
     css.load_from_data(b'window { background-color: transparent; box-shadow: none; }')
     Gtk.StyleContext.add_provider_for_display(display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
+    theme = Gtk.IconTheme.get_for_display(display)
+    applications = Gio.AppInfo.get_all()
+    app_icons = {}
+    for app in applications:
+        if not isinstance(app, GioUnix.DesktopAppInfo):
+            continue
+        for key in (app.get_startup_wm_class(), app.get_id().removesuffix('.desktop'), app.get_executable()):
+            if key and app.get_icon():
+                app_icons.setdefault(key.casefold(), app.get_icon())
+    icons = {}
+    for item in items:
+        key = item.app.casefold()
+        if key in icons:
+            continue
+        gicon = app_icons.get(key) or app_icons.get(item.instance.casefold()) or Gio.ThemedIcon.new(key if theme.has_icon(key) else 'application-x-executable')
+        paintable = theme.lookup_by_gicon(gicon, 32, scale, Gtk.TextDirection.NONE, Gtk.IconLookupFlags.PRELOAD)
+        file = paintable.get_file()
+        try:
+            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(file.get_path(), 32 * scale, 32 * scale, True) if file else None
+            icons[key] = cairo.ImageSurface.create_from_png(io.BytesIO(pixbuf.save_to_bufferv('png', [], [])[1])) if pixbuf else None
+        except (GLib.Error, cairo.Error):
+            icons[key] = None
+
+    def page_indices():
+        return list(range(page * PAGE_SIZE, min((page + 1) * PAGE_SIZE, len(items))))
+
     def animate(widget, clock):
         nonlocal animation_id, animation_time
         now = clock.get_frame_time()
@@ -249,7 +321,7 @@ def run(args, x, handoff=None):
         animation_time = now
         blend = 1 - math.exp(-elapsed / 0.045)
         moving = False
-        for i in range(8):
+        for i in range(len(items)):
             target = float(i == selection)
             hover_levels[i] += (target - hover_levels[i]) * blend
             if abs(target - hover_levels[i]) < 0.002:
@@ -263,16 +335,23 @@ def run(args, x, handoff=None):
         return True
 
     def choose(index):
-        nonlocal selection, animation_id, animation_time
+        nonlocal selection, page, animation_id, animation_time
         if index == selection:
             return
         selection = index
+        if index is not None and index // PAGE_SIZE != page:
+            page = index // PAGE_SIZE
+            hover_levels[:] = [0.0] * len(items)
         if animation_id is None:
             animation_time = 0
             animation_id = area.add_tick_callback(animate)
         area.queue_draw()
 
-    def text(cr, value, px, py, size, color, font='Adwaita Sans', bold=False):
+    def turn_page(step):
+        if pages > 1:
+            choose(((page + step) % pages) * PAGE_SIZE)
+
+    def text(cr, value, px, py, size, color, font='Adwaita Sans', bold=False, max_width=None, lines=1):
         layout = PangoCairo.create_layout(cr)
         desc = Pango.FontDescription()
         desc.set_family(font)
@@ -281,20 +360,30 @@ def run(args, x, handoff=None):
             desc.set_weight(Pango.Weight.BOLD)
         layout.set_font_description(desc)
         layout.set_text(value, -1)
+        if max_width:
+            layout.set_width(int(max_width * Pango.SCALE))
+            layout.set_ellipsize(Pango.EllipsizeMode.END)
+            layout.set_alignment(Pango.Alignment.CENTER)
+            layout.set_height(-lines)
+            layout.set_wrap(Pango.WrapMode.WORD_CHAR)
         tw, th = layout.get_pixel_size()
         cr.set_source_rgba(*color)
-        cr.move_to(px - tw / 2, py - th / 2)
+        cr.move_to(px - (max_width if max_width else tw) / 2, py - th / 2)
         PangoCairo.show_layout(cr, layout)
 
     def draw(widget, cr, w, h):
         cr.set_source_rgba(0.035, 0.035, 0.06, 0.44)
         cr.paint()
+        indices = page_indices()
+        step = math.tau / len(indices) if indices else math.tau
         # Raised sectors render last, including while the previous one settles.
-        for i in sorted(range(8), key=lambda index: hover_levels[index]):
-            label = LABELS[i]
+        for i in sorted(indices, key=lambda index: hover_levels[index]):
+            item = items[i]
             lift = hover_levels[i]
-            angle = -math.pi / 2 + i * math.pi / 4
-            a, b = angle - math.pi / 8 + 0.014, angle + math.pi / 8 - 0.014
+            slot = i - page * PAGE_SIZE
+            angle = -math.pi / 2 + slot * step
+            gap = 0.014 if len(indices) > 1 else 0
+            a, b = angle - step / 2 + gap, angle + step / 2 - gap
             cr.save()
             cr.translate(cx + math.cos(angle) * 8 * lift, cy + math.sin(angle) * 8 * lift - 3 * lift)
             cr.scale(1 + 0.025 * lift, 1 + 0.025 * lift)
@@ -322,10 +411,21 @@ def run(args, x, handoff=None):
             cr.set_source_rgba(0.27 + 0.267 * lift, 0.28 + 0.426 * lift, 0.36 + 0.62 * lift, 0.9 + 0.1 * lift)
             cr.set_line_width(1 + lift)
             cr.stroke()
-            tx, ty = cx + math.cos(angle) * radius * 0.68, cy + math.sin(angle) * radius * 0.68
-            text(cr, ICONS[i], tx, ty - 16, 25, (0.537, 0.706, 0.98, 1), 'Symbols Nerd Font')
-            text(cr, label, tx, ty + 16, 13, (0.80, 0.84, 0.96, 1), bold=selected)
-            text(cr, str(i + 1), cx + math.cos(angle) * radius * 0.91,
+            tx, ty = cx + math.cos(angle) * radius * 0.69, cy + math.sin(angle) * radius * 0.69
+            icon = icons.get(item.app.casefold())
+            if icon:
+                cr.save()
+                cr.translate(tx - 16, ty - 39)
+                cr.scale(1 / scale, 1 / scale)
+                cr.set_source_surface(icon, 0, 0)
+                cr.paint()
+                cr.restore()
+            else:
+                text(cr, '\uf2d0', tx, ty - 23, 26, (0.537, 0.706, 0.98, 1), 'Symbols Nerd Font')
+            label_width = min(170, max(90, 2 * radius * 0.69 * math.sin(min(step, math.pi) / 2) - 16))
+            text(cr, item.title, tx, ty + 8, 12, (0.80, 0.84, 0.96, 1), bold=selected, max_width=label_width, lines=2)
+            text(cr, f'{item.workspace}' + (' · Ẩn' if item.hidden else ''), tx, ty + 37, 10, (0.65, 0.68, 0.78, 1), max_width=label_width)
+            text(cr, str((slot + 1) % 10), cx + math.cos(angle) * radius * 0.94,
                  cy + math.sin(angle) * radius * 0.91, 10, (0.65, 0.68, 0.78, 1))
             cr.restore()
         cr.new_path()
@@ -333,10 +433,14 @@ def run(args, x, handoff=None):
         cr.set_source_rgba(0.067, 0.067, 0.106, 0.98)
         cr.fill()
         text(cr, 'SUPER + G', cx, cy - 12, 12, (0.537, 0.706, 0.98, 1), bold=True)
-        text(cr, LABELS[selection] if selection is not None else 'Chọn hướng', cx, cy + 13, 12, (0.80, 0.84, 0.96, 1))
-        text(cr, 'Giữ Super + G · Thả để chọn' if args.hold else 'Chọn hướng · Enter / Click để mở',
-             cx, cy + radius + 27, 13, (0.80, 0.84, 0.96, 1))
-        text(cr, '1–8 / Tab / ← → chọn   ·   Esc hủy', cx, cy + radius + 50, 11, (0.65, 0.68, 0.78, 1))
+        text(cr, f'{len(items)} cửa sổ' if items else 'Không có cửa sổ', cx, cy + 10, 12, (0.80, 0.84, 0.96, 1))
+        text(cr, f'{page + 1} / {pages}', cx, cy + 32, 10, (0.65, 0.68, 0.78, 1))
+        text(cr, items[selection].title if selection is not None else 'Chọn cửa sổ',
+             cx, cy + radius + 27, 13, (0.80, 0.84, 0.96, 1), max_width=min(width - 48, 900), lines=2)
+        text(cr, 'Giữ Super + G · Thả để chuyển' if args.hold else 'Enter / Click để chuyển',
+             cx, cy + radius + 64, 12, (0.80, 0.84, 0.96, 1))
+        text(cr, '1–9, 0 / Tab / ← → chọn · Cuộn / PgUp PgDn đổi trang · Esc hủy',
+             cx, cy + radius + 87, 10, (0.65, 0.68, 0.78, 1), max_width=width - 32)
 
     area.set_draw_func(draw)
 
@@ -401,7 +505,7 @@ def run(args, x, handoff=None):
         nonlocal ready, selection, last_pointer
         if closing:
             return False
-        if args.hold and not ready and not all(x.held()):
+        if args.hold and not args.sxhkd and not ready and not all(x.held()):
             finish()
             return False
         if grabbed_at is None:
@@ -432,12 +536,16 @@ def run(args, x, handoff=None):
                 point = (ev.key.x_root, ev.key.y_root)
                 if point != last_pointer:
                     last_pointer = point
-                    choose(sector(point[0] / scale - geometry.x, point[1] / scale - geometry.y, cx, cy, inner, radius))
+                    slot = sector(point[0] / scale - geometry.x, point[1] / scale - geometry.y,
+                                  cx, cy, inner, radius, len(page_indices()))
+                    choose(page * PAGE_SIZE + slot if slot is not None else None)
             elif ev.type == 4:  # ButtonPress: button shares the keycode field.
                 if ev.key.keycode == 1:
                     finish(selection)
                 elif ev.key.keycode == 3:
                     finish()
+                elif ev.key.keycode in (4, 5):
+                    turn_page(-1 if ev.key.keycode == 4 else 1)
             elif ev.type == 2:
                 sym = x.lib.XLookupKeysym(C.byref(ev.key), 0)
                 if sym in key_down:
@@ -447,11 +555,16 @@ def run(args, x, handoff=None):
                     finish()
                 elif sym in (0xff0d, 0xff8d):
                     finish(selection)
-                elif ord('1') <= sym <= ord('8'):
-                    choose(sym - ord('1'))
+                elif ord('0') <= sym <= ord('9'):
+                    slot = (sym - ord('1')) % 10
+                    if slot < len(page_indices()):
+                        choose(page * PAGE_SIZE + slot)
                 elif sym in (0xff09, 0xfe20, 0xff51, 0xff53):
                     step = -1 if sym in (0xfe20, 0xff51) or (sym == 0xff09 and ev.key.state & 1) else 1
-                    choose((selection + step) % 8 if selection is not None else (0 if step == 1 else 7))
+                    if items:
+                        choose((selection + step) % len(items) if selection is not None else (0 if step == 1 else len(items) - 1))
+                elif sym in (0xff55, 0xff56):
+                    turn_page(-1 if sym == 0xff55 else 1)
                 area.queue_draw()
             elif ev.type == 3:
                 key_down.discard(x.lib.XLookupKeysym(C.byref(ev.key), 0))
@@ -496,14 +609,16 @@ def main():
         import cairo
         gi.require_version('Gtk', '4.0')
         gi.require_version('GdkX11', '4.0')
-        from gi.repository import Gtk, GdkX11
+        gi.require_version('GioUnix', '2.0')
+        gi.require_version('GdkPixbuf', '2.0')
+        from gi.repository import Gtk, GdkX11, GioUnix, GdkPixbuf
+        C.CDLL('libX11.so.6')
         import shutil
-        required = ['bspc', 'rofi', 'greenclip', 'xdotool', 'code', 'alacritty', 'thunar', 'notify-send', 'google-chrome-stable']
+        required = ['bspc', 'xprop', 'xdotool', 'notify-send']
         missing = [name for name in required if not shutil.which(name)]
-        missing += [str(path) for path in (BIN / 'chrome-picker.sh', BIN / 'powermenu.sh', HOME / 'flameshot-13.3.AppImage') if not os.access(path, os.X_OK)]
         if missing:
             raise RuntimeError('Missing: ' + ', '.join(missing))
-        print(f'OK: GTK {Gtk.get_major_version()}.{Gtk.get_minor_version()}, Cairo {cairo.version}, X11; all action commands available')
+        print(f'OK: GTK {Gtk.get_major_version()}.{Gtk.get_minor_version()}, Cairo {cairo.version}, X11; window-switching dependencies available')
         return
     os.environ['GDK_BACKEND'] = 'x11'
     runtime = configure_logging()
@@ -529,17 +644,11 @@ def main():
             handoff = write_fd
         x = X11()
         try:
-            if args.hold and not all(x.held()):
+            if args.hold and not args.sxhkd and not all(x.held()):
                 return
-            previous_node = subprocess.run(['bspc', 'query', '-N', '-n', 'focused'],
-                                           capture_output=True, text=True).stdout.strip()
-            outcome, monitor = run(args, x, handoff)
-            logging.info('Closed: %s', LABELS[outcome] if outcome is not None else 'cancel')
-            if previous_node:
-                subprocess.run(['bspc', 'node', previous_node, '-f'],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                subprocess.run(['xdotool', 'windowfocus', previous_node],
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            items, previous_node = snapshot_windows()
+            outcome, _monitor = run(args, x, items, handoff)
+            logging.info('Closed: %s', hex(items[outcome].id) if outcome is not None else 'cancel')
             # Keep the single-instance lock through key release, including click/Enter cancellation.
             deadline = time.monotonic() + 10
             while any(x.held()) and time.monotonic() < deadline:
@@ -548,21 +657,19 @@ def main():
                 outcome = None
         finally:
             x.close()
-    if outcome is not None:
-        if args.dry_run:
-            print(f'SELECT {outcome + 1} {LABELS[outcome]}', flush=True)
-        else:
-            # Run a separate worker so another invocation can open while a submenu is running.
-            launch(['/usr/bin/python', str(Path(__file__).resolve()), '--dispatch', str(outcome), monitor])
+        switched = outcome is not None and not args.dry_run and focus_window(items[outcome].id)
+        if not switched and previous_node:
+            result = subprocess.run(['bspc', 'node', hex(previous_node), '-f'], capture_output=True)
+            if result.returncode == 0:
+                subprocess.run(['xdotool', 'windowfocus', hex(previous_node)],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if outcome is not None and args.dry_run:
+            print(f'SELECT {hex(items[outcome].id)} {items[outcome].title}', flush=True)
 
 
 if __name__ == '__main__':
     try:
-        if len(sys.argv) == 4 and sys.argv[1] == '--dispatch':
-            configure_logging()
-            dispatch(int(sys.argv[2]), sys.argv[3])
-        else:
-            main()
+        main()
     except Exception as exc:
         notify(str(exc))
         sys.exit(1)
