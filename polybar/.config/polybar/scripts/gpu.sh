@@ -1,38 +1,29 @@
 #!/usr/bin/env bash
-
+# Output contains data only; colors and icons belong to the module theme.
 output=""
-
-# 1. Tự động dò tìm card Intel (0x8086) bất kể nó là card0 hay card1
 for dir in /sys/class/drm/card*; do
-    if [ -f "$dir/device/vendor" ]; then
-        vendor=$(cat "$dir/device/vendor")
-        if [ "$vendor" == "0x8086" ]; then
-            # Đọc xung nhịp hiện tại (MHz) của iGPU Intel
-            if [ -f "$dir/gt_cur_freq_mhz" ]; then
-                freq=$(cat "$dir/gt_cur_freq_mhz")
-                output+="%{F#89B4FA}Intel:%{F-} ${freq}MHz"
-            else
-                output+="%{F#89B4FA}Intel:%{F-} On"
-            fi
-            break
-        fi
+    [[ -r "$dir/device/vendor" ]] || continue
+    read -r vendor < "$dir/device/vendor"
+    [[ "$vendor" == 0x8086 ]] || continue
+    freq=""
+    if [[ -r "$dir/gt_cur_freq_mhz" ]]; then
+        read -r freq < "$dir/gt_cur_freq_mhz"
     fi
+    if [[ "$freq" =~ ^[0-9]+$ ]]; then
+        output="Intel ${freq}MHz"
+    else
+        output="Intel On"
+    fi
+    break
 done
-
-# 2. Lấy thông số NVIDIA bằng nvidia-smi
-if command -v nvidia-smi &> /dev/null; then
-    # Ép nvidia-smi chỉ trả về đúng con số % để không bị lỗi khoảng trắng
-    nvidia_load=$(nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits | tr -d ' ')
-    if [ -n "$nvidia_load" ]; then
-        # Thêm dải phân cách nếu Intel đã xuất hiện trước đó
-        [ -n "$output" ] && output+="  |  "
-        output+="%{F#A6E3A1}NVIDIA:%{F-} ${nvidia_load}%"
+if command -v nvidia-smi >/dev/null 2>&1; then
+    if loads=$(timeout 1s nvidia-smi --query-gpu=utilization.gpu --format=csv,noheader,nounits 2>/dev/null); then
+        while IFS= read -r load; do
+            load=${load//[[:space:]]/}
+            [[ "$load" =~ ^[0-9]+$ ]] || continue
+            [[ -z "$output" ]] || output+="  |  "
+            output+="NVIDIA ${load}%"
+        done <<< "$loads"
     fi
 fi
-
-# 3. Trả kết quả ra Polybar
-if [ -z "$output" ]; then
-    echo "GPU: N/A"
-else
-    echo "$output"
-fi
+printf '%s\n' "${output:-GPU N/A}"

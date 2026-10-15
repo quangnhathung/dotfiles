@@ -1,0 +1,246 @@
+"""Exercise the real shell lifecycle with a small socket-based Polybar double."""
+import os
+from pathlib import Path
+import shutil
+import signal
+import subprocess
+import tempfile
+import time
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+CONFIG = ROOT / 'polybar/.config/polybar'
+
+BAR = r'''#!/usr/bin/env python3
+import os, signal, socket, time
+from pathlib import Path
+base = Path(os.environ['TEST_STATE'])
+pid = os.getpid()
+with (base / 'pids').open('a') as f: f.write(str(pid) + '\n')
+if os.environ.get('TEST_EXIT'): raise SystemExit(1)
+if os.environ.get('TEST_IGNORE_TERM'): signal.signal(signal.SIGTERM, signal.SIG_IGN)
+if os.environ.get('TEST_NO_IPC'):
+    while True: time.sleep(.1)
+s = socket.socket(socket.AF_UNIX)
+s.bind(str(base / (str(pid) + '.sock')))
+s.listen()
+while True:
+    c, _ = s.accept()
+    with c:
+        action = c.recv(128).decode()
+        with (base / 'events').open('a') as f: f.write(str(pid) + ' ' + action + '\n')
+        c.sendall(b'OK')
+'''
+MSG = r'''#!/usr/bin/env python3
+import os, socket, sys
+from pathlib import Path
+pid = sys.argv[sys.argv.index('-p') + 1]
+action = sys.argv[-1]
+try:
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(.3)
+        s.connect(str(Path(os.environ['TEST_STATE']) / (pid + '.sock')))
+        s.sendall(action.encode())
+        assert s.recv(128) == b'OK'
+except (OSError, AssertionError): raise SystemExit(1)
+'''
+
+
+class PolybarLifecycleTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='polybar-test-')
+        self.base = Path(self.temp.name)
+        self.config = self.base / 'config'
+        shutil.copytree(CONFIG, self.config)
+        self.bin = self.base / 'bin'
+        self.bin.mkdir()
+        self.runtime = self.base / 'runtime'
+        self.runtime.mkdir(mode=0o700)
+        self.state = self.runtime / 'polybar-island'
+        self.env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ['PATH'],
+                        XDG_RUNTIME_DIR=str(self.runtime), TEST_STATE=str(self.base))
+        for name, text in [('polybar', BAR), ('polybar-msg', MSG),
+                           ('xdotool', '#!/bin/sh\nexit 0\n')]:
+            p = self.bin / name
+            p.write_text(text)
+            p.chmod(0o755)
+
+    def tearDown(self):
+        pids = self.base / 'pids'
+        if pids.exists():
+            for pid in pids.read_text().splitlines():
+                try: os.kill(int(pid), signal.SIGKILL)
+                except ProcessLookupError: pass
+        self.temp.cleanup()
+
+    def run_script(self, name, **env):
+        return subprocess.run(['bash', str(self.config / name)], env=dict(self.env, **env),
+                              capture_output=True, text=True, timeout=8)
+
+    def ok(self, name, **env):
+        result = self.run_script(name, **env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result
+
+    def events(self):
+        p = self.base / 'events'
+        return [line.split() for line in p.read_text().splitlines()] if p.exists() else []
+
+    def pid(self):
+        return self.state.joinpath('bar.pid').read_text().split()[0]
+
+    def test_peek_starts_hidden_bar_and_toggles(self):
+        self.ok('peek.sh')
+        self.assertEqual([e[1] for e in self.events()], ['hide', 'show'])
+        self.assertTrue((self.state / 'visible').exists())
+        self.ok('peek.sh')
+        self.assertEqual(self.events()[-1][1], 'hide')
+        self.assertFalse((self.state / 'visible').exists())
+        self.assertEqual((self.base / 'pids').read_text().count('\n'), 1)
+
+    def test_startup_exit_and_missing_ipc_are_bounded(self):
+        for flags in [{'TEST_EXIT': '1'}, {'TEST_NO_IPC': '1'}]:
+            started = time.monotonic()
+            result = self.run_script('launch.sh', **flags)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertLess(time.monotonic() - started, 7)
+            self.assertFalse((self.state / 'bar.pid').exists())
+            self.assertIn('startup', result.stderr.lower())
+
+    def test_stale_pid_does_not_kill_an_unrelated_process(self):
+        other = subprocess.Popen(['sleep', '20'])
+        try:
+            self.state.mkdir()
+            stat = Path(f'/proc/{other.pid}/stat').read_text().rsplit(') ', 1)[1].split()
+            (self.state / 'bar.pid').write_text(f'{other.pid} {stat[19]}\n')
+            (self.state / 'visible').write_text('obsolete')
+            self.ok('peek.sh')
+            self.assertIsNone(other.poll())
+            self.assertNotEqual(self.pid(), str(other.pid))
+            self.assertEqual(self.events()[-1][1], 'show')
+        finally:
+            other.terminate()
+            other.wait()
+
+    def test_other_relative_config_is_never_stopped(self):
+        other_config = self.base / 'other'
+        other_config.mkdir()
+        (other_config / 'config.ini').write_text('[bar/island]\n')
+        other = subprocess.Popen([str(self.bin / 'polybar'), '-c', 'config.ini', 'island'],
+                                 cwd=other_config, env=self.env)
+        try:
+            time.sleep(.1)
+            self.state.mkdir()
+            stat = Path(f'/proc/{other.pid}/stat').read_text().rsplit(') ', 1)[1].split()
+            (self.state / 'bar.pid').write_text(f'{other.pid} {stat[19]}\n')
+            result = subprocess.run(['bash', str(self.config / 'launch.sh')],
+                                    cwd=self.config, env=self.env, capture_output=True,
+                                    text=True, timeout=8)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIsNone(other.poll())
+            self.assertNotEqual(self.pid(), str(other.pid))
+        finally:
+            other.terminate()
+            other.wait(timeout=3)
+
+    def test_rapid_toggles_are_serialized(self):
+        self.ok('launch.sh')
+        children = [subprocess.Popen(['bash', str(self.config / 'peek.sh')], env=self.env,
+                                    stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                    for _ in range(6)]
+        for child in children:
+            _, error = child.communicate(timeout=8)
+            self.assertEqual(child.returncode, 0, error)
+        self.assertEqual([e[1] for e in self.events()], ['hide'] + ['show', 'hide'] * 3)
+        self.assertFalse((self.state / 'visible').exists())
+
+    def test_old_timer_cannot_hide_new_peek_or_restarted_bar(self):
+        self.ok('peek.sh')
+        first = self.pid()
+        time.sleep(1.2)
+        self.ok('peek.sh')  # hide; invalidate timer 1
+        self.ok('peek.sh')  # show; timer 2
+        time.sleep(1.2)
+        self.ok('launch.sh')  # restart hidden; invalidate timer 2
+        second = self.pid()
+        self.assertNotEqual(first, second)
+        self.ok('peek.sh')  # timer 3
+        shown = time.monotonic()
+        time.sleep(6.8)  # both obsolete timers have now expired
+        self.assertTrue((self.state / 'visible').exists())
+        self.assertEqual(self.events()[-1], [second, 'show'])
+        while (self.state / 'visible').exists() and time.monotonic() - shown < 9:
+            time.sleep(.1)
+        self.assertFalse((self.state / 'visible').exists())
+        self.assertEqual(self.events()[-1], [second, 'hide'])
+
+    def test_shutdown_timeout_preserves_the_owned_pid(self):
+        self.ok('launch.sh', TEST_IGNORE_TERM='1')
+        pid = self.pid()
+        started = time.monotonic()
+        result = self.run_script('launch.sh')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Timed out stopping', result.stderr)
+        self.assertLess(time.monotonic() - started, 7)
+        self.assertEqual(self.pid(), pid)
+
+    def test_log_rotation_is_bounded(self):
+        self.ok('launch.sh')
+        (self.state / 'polybar.log').write_text('x' * 65536)
+        code = f'source "{self.config}/scripts/common.sh"; polybar_runtime_init; polybar_log rotated'
+        subprocess.run(['bash', '-c', code], env=self.env, check=True)
+        self.assertEqual((self.state / 'polybar.log.1').stat().st_size, 65536)
+        self.assertIn('rotated', (self.state / 'polybar.log').read_text())
+
+
+class ModuleScriptTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='polybar-module-')
+        self.bin = Path(self.temp.name)
+        self.env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ['PATH'])
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def stub(self, name, body):
+        p = self.bin / name
+        p.write_text('#!/usr/bin/env bash\n' + body + '\n')
+        p.chmod(0o755)
+
+    def script(self, name):
+        return subprocess.run(['bash', str(CONFIG / 'scripts' / name)], env=self.env,
+                              capture_output=True, text=True, timeout=3)
+
+    def test_mic_active_idle_and_failure(self):
+        for body, expected in [("printf '42\\tApp\\n'", '󰍬 On\n'), ('exit 0', ''), ('exit 1', '')]:
+            self.stub('pactl', body)
+            result = self.script('mic.sh')
+            self.assertEqual(result.stdout, expected)
+            self.assertEqual(result.stderr, '')
+            self.assertEqual(result.returncode, 0)
+
+    def test_gpu_without_nvidia_command_still_reports_available_data(self):
+        result = subprocess.run(['/usr/bin/bash', str(CONFIG / 'scripts/gpu.sh')],
+                                env=dict(self.env, PATH=str(self.bin)),
+                                capture_output=True, text=True, timeout=3)
+        self.assertEqual(result.returncode, 0)
+        self.assertTrue(result.stdout.strip())
+        self.assertNotIn('NVIDIA', result.stdout)
+        self.assertEqual(result.stderr, '')
+
+    def test_gpu_valid_invalid_failed_and_hung_query(self):
+        for body, expected in [("printf ' 42 \\n'", 'NVIDIA 42%'),
+                               ("printf 'N/A\\n'", None), ('exit 1', None), ('sleep 5', None)]:
+            self.stub('nvidia-smi', body)
+            started = time.monotonic()
+            result = self.script('gpu.sh')
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(result.stderr, '')
+            self.assertLess(time.monotonic() - started, 2)
+            if expected: self.assertIn(expected, result.stdout)
+            else: self.assertNotIn('NVIDIA', result.stdout)
+            self.assertTrue(result.stdout.strip())
+
+
+if __name__ == '__main__':
+    unittest.main()

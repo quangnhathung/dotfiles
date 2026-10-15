@@ -52,7 +52,7 @@ Các thành phần chính:
 
 ## Tính Năng Nổi Bật
 
-- **Polybar "Dynamic Island"** -- Thanh trạng thái nổi dạng floating, ẩn mặc định, chỉ hiển thị trong 8 giây khi được gọi (Super + Shift + b)
+- **Polybar "Dynamic Island"** -- Thanh trạng thái nổi dạng floating, ẩn mặc định, chỉ hiển thị trong 8 giây khi được gọi (Super + b)
 - **Catppuccin Mocha xuyên suốt** -- Màu sắc đồng bộ từ terminal, window manager đến tmux, rofi, polybar
 - **Keyboard-driven** -- Toàn bộ thao tác cửa sổ, di chuyển, khởi động ứng dụng đều bằng phím tắt
 - **GPU monitoring cả Intel lẫn NVIDIA** -- Hiển thị tần số iGPU và mức sử dụng NVIDIA trên Polybar
@@ -107,7 +107,7 @@ Các thành phần chính:
 | `local/` | 5 script: wallpaper.sh, chrome-picker.sh, volume.sh, brightness.sh, powermenu.sh |
 | `mpv/` | mpv: HW decode vaapi, profile gpu-hq, OSD Catppuccin |
 | `picom/` | Picom: backend glx, shadow, animation zoom, corner radius 13px |
-| `polybar/` | Polybar: floating island, 78% width, rounded 20px, IPC enabled, 9 module files |
+| `polybar/` | Polybar: Mocha Glass island, rộng 78%, cao 44px, bo góc 16px, 11 module files |
 | `rofi/` | 3 cấu hình: app launcher (drun), powermenu (grid), chrome-menu |
 | `sxhkd/` | Tất cả phím tắt: di chuyển cửa sổ, media keys, workspace |
 | `thunar/` | Thunar: hiện hidden files, Icon View, custom action "Open Terminal Here" |
@@ -149,6 +149,7 @@ yay -S picom-ftlabs-git kew betterlockscreen
 
 # Fonts
 yay -S nerd-fonts-jetbrains-mono
+sudo pacman -S noto-fonts
 
 # Input method
 sudo pacman -S fcitx5 fcitx5-unikey
@@ -263,8 +264,8 @@ Mở tmux và nhấn `Prefix + I` (Ctrl+a, sau đó Shift+i) để cài đặt p
 
 Font chữ chính được sử dụng xuyên suốt hệ thống:
 
-- **JetBrainsMono Nerd Font** -- Font chính cho terminal, polybar, rofi, tmux, mpv OSD; dự phòng icon cho Dunst
-  - Polybar: size 11 (text), 13 (icons)
+- **JetBrainsMono Nerd Font** -- Font chính cho terminal, rofi, tmux, mpv OSD; icon cho Polybar và Dunst
+  - Polybar: Noto Sans 10 (text), Nerd Font 12 (icons)
   - Rofi: size 12
   - Dunst: Noto Sans 11, Nerd Font dự phòng cho icon
   - mpv OSD: size 30
@@ -316,11 +317,11 @@ Hệ thống sử dụng bảng màu **Catppuccin Mocha**; Dunst dùng nền kí
 
 Thông báo cách mép trên/phải 24px, viền 1px, icon 32–40px. Nền đục khoảng 85%; chữ và icon giữ nguyên độ rõ. Âm lượng/độ sáng dùng thanh tiến trình 6px, tự đóng sau 2 giây, không lưu lịch sử và cập nhật tại chỗ khi nhấn phím liên tục.
 
-Font nội dung: `Noto Sans` (gói `noto-fonts`); icon dùng Nerd Font dự phòng.
+Font nội dung cho Dunst/Polybar: `Noto Sans` (gói `noto-fonts`); icon dùng Nerd Font.
 
 ### Picom
 
-- Dunst: blur `dual_kawase`, strength 5; tự vẽ góc bo, không ảnh hưởng blur cửa sổ khác
+- Dunst và Polybar: blur `dual_kawase`, strength 5; tự vẽ góc bo, không áp dụng blur cho cửa sổ khác
 - Shadow opacity: 0.18
 - Active window opacity: 1.0
 - Inactive window opacity: 0.9
@@ -451,7 +452,7 @@ nền. Lỗi khởi động nền nằm trong `$XDG_RUNTIME_DIR/radial-menu-daem
 | `Super + Alt + q` | Thoát bspwm |
 | `Super + Alt + r` | Restart bspwm |
 | `Super + Escape` | Reload sxhkd config |
-| `Super + Shift + b` | Hiển thị Polybar (8s) |
+| `Super + b` | Hiển thị Polybar (8s) |
 
 ### Tmux
 
@@ -533,19 +534,21 @@ Chức năng: Menu nguồn Rofi (grid layout, 5 tùy chọn).
 
 ### `~/.config/polybar/launch.sh`
 
-Chức năng: Khởi động Polybar island, ẩn mặc định, cho phép `peek.sh` show tạm thời.
+Chức năng: Khởi động lại riêng Polybar island dùng cấu hình này, ẩn mặc định và giới hạn chờ dừng/IPC tối đa 5 giây mỗi bước. Không dừng bar dùng cấu hình khác.
 
 ### `~/.config/polybar/peek.sh`
 
-Chức năng: Hiện Polybar trong 8 giây (Dynamic Island peek). Gọi bằng `Super + Shift + b`.
+Chức năng: Bật/tắt Polybar bằng `Super + b`, tự ẩn sau 8 giây. Nếu bar chưa chạy, script tự khởi động. Các lần bấm được tuần tự hóa bằng `flock`; timer cũ không ẩn nhầm lần peek mới hoặc bar vừa restart.
+
+Trạng thái và log nằm trong `$XDG_RUNTIME_DIR/polybar-island/`; nếu thiếu biến này, dùng `/tmp/polybar-island-$UID/` riêng với quyền `0700`. `bar.pid` lưu PID cùng thời điểm khởi tạo tiến trình để tránh dùng nhầm PID cũ. Log `polybar.log` xoay vòng khoảng 64 KiB và giữ một bản `.1`. Phụ thuộc runtime: Bash, `flock` (util-linux), `timeout` (coreutils), `polybar-msg`; `xdotool` giúp nâng bar lên trên cửa sổ khác.
 
 ### `~/.config/polybar/scripts/gpu.sh`
 
-Chức năng: Hiển thị tần số Intel iGPU và mức sử dụng NVIDIA GPU.
+Chức năng: Hiển thị tần số Intel iGPU và mức sử dụng NVIDIA GPU; query NVIDIA có timeout 1 giây. Nếu thiếu hoặc lỗi thiết bị, hiển thị dữ liệu còn dùng được thay vì phần trăm giả.
 
 ### `~/.config/polybar/scripts/mic.sh`
 
-Chức năng: Hiển thị trạng thái thu âm (microphone) trên Polybar.
+Chức năng: Hiển thị khi ứng dụng đang thu âm. Không có nguồn thu hoặc PulseAudio lỗi thì ẩn module.
 
 ---
 
@@ -592,7 +595,15 @@ Sau khi sửa, reload bằng `Super + Escape`.
 
 ### Theme Polybar
 
-Sửa `polybar/.config/polybar/modules/*.ini` để thêm/xóa module trên thanh trạng thái.
+Sửa `polybar/.config/polybar/modules/*.ini` để thêm/xóa module trên thanh trạng thái. Màu dùng chung nằm trong `[colors]` của `config.ini`. Nền Polybar dùng dạng `#AARRGGBB`: `#D91E1E2E` (đục khoảng 85%), chữ `#CDD6F4`, điểm nhấn lavender `#B4BEFE`.
+
+Thanh rộng 78%, cao 44px, cách mép trên 12px, bo góc 16px. SSID giới hạn 18 ký tự; tên bài hát 28 ký tự để tránh lấn workspace. Thiết bị mặc định giữ theo máy hiện tại: Wi-Fi `wlan0`, pin `BAT1`, adapter `ACAD`.
+
+Kiểm thử lifecycle và module script không cần desktop thật:
+
+```bash
+python3 -B -m unittest discover -s tests -p test_polybar.py -v
+```
 
 Layout hiện tại:
 
