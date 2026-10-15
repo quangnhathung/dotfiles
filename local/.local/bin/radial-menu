@@ -219,6 +219,9 @@ def run(args, x, handoff=None):
     radius = min(240, width * 0.43, height * 0.40)
     inner = radius * 0.32
     selection = None
+    hover_levels = [0.0] * 8
+    animation_id = None
+    animation_time = 0
     outcome = None
     closing = False
     ready = False
@@ -239,6 +242,36 @@ def run(args, x, handoff=None):
     css.load_from_data(b'window { background-color: transparent; box-shadow: none; }')
     Gtk.StyleContext.add_provider_for_display(display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
+    def animate(widget, clock):
+        nonlocal animation_id, animation_time
+        now = clock.get_frame_time()
+        elapsed = min((now - animation_time) / 1_000_000, 0.05) if animation_time else 1 / 60
+        animation_time = now
+        blend = 1 - math.exp(-elapsed / 0.045)
+        moving = False
+        for i in range(8):
+            target = float(i == selection)
+            hover_levels[i] += (target - hover_levels[i]) * blend
+            if abs(target - hover_levels[i]) < 0.002:
+                hover_levels[i] = target
+            else:
+                moving = True
+        widget.queue_draw()
+        if not moving or closing:
+            animation_id = None
+            return False
+        return True
+
+    def choose(index):
+        nonlocal selection, animation_id, animation_time
+        if index == selection:
+            return
+        selection = index
+        if animation_id is None:
+            animation_time = 0
+            animation_id = area.add_tick_callback(animate)
+        area.queue_draw()
+
     def text(cr, value, px, py, size, color, font='Adwaita Sans', bold=False):
         layout = PangoCairo.create_layout(cr)
         desc = Pango.FontDescription()
@@ -256,24 +289,45 @@ def run(args, x, handoff=None):
     def draw(widget, cr, w, h):
         cr.set_source_rgba(0.035, 0.035, 0.06, 0.44)
         cr.paint()
-        for i, label in enumerate(LABELS):
+        # Raised sectors render last, including while the previous one settles.
+        for i in sorted(range(8), key=lambda index: hover_levels[index]):
+            label = LABELS[i]
+            lift = hover_levels[i]
             angle = -math.pi / 2 + i * math.pi / 4
             a, b = angle - math.pi / 8 + 0.014, angle + math.pi / 8 - 0.014
+            cr.save()
+            cr.translate(cx + math.cos(angle) * 8 * lift, cy + math.sin(angle) * 8 * lift - 3 * lift)
+            cr.scale(1 + 0.025 * lift, 1 + 0.025 * lift)
+            cr.translate(-cx, -cy)
+            if lift > 0:
+                cr.save()
+                cr.translate(0, 7 * lift)
+                cr.new_path()
+                cr.arc(cx, cy, radius, a, b)
+                cr.arc_negative(cx, cy, inner, b, a)
+                cr.close_path()
+                cr.set_source_rgba(0.02, 0.02, 0.04, 0.45 * lift)
+                cr.fill_preserve()
+                cr.set_line_width(8)
+                cr.set_source_rgba(0.02, 0.02, 0.04, 0.10 * lift)
+                cr.stroke()
+                cr.restore()
             cr.new_path()
             cr.arc(cx, cy, radius, a, b)
             cr.arc_negative(cx, cy, inner, b, a)
             cr.close_path()
             selected = i == selection
-            cr.set_source_rgba(*( (0.22, 0.30, 0.46, 0.98) if selected else (0.118, 0.118, 0.18, 0.98)))
+            cr.set_source_rgba(0.118 + 0.102 * lift, 0.118 + 0.182 * lift, 0.18 + 0.28 * lift, 0.98)
             cr.fill_preserve()
-            cr.set_source_rgba(*( (0.537, 0.706, 0.98, 1) if selected else (0.27, 0.28, 0.36, 0.9)))
-            cr.set_line_width(2 if selected else 1)
+            cr.set_source_rgba(0.27 + 0.267 * lift, 0.28 + 0.426 * lift, 0.36 + 0.62 * lift, 0.9 + 0.1 * lift)
+            cr.set_line_width(1 + lift)
             cr.stroke()
             tx, ty = cx + math.cos(angle) * radius * 0.68, cy + math.sin(angle) * radius * 0.68
             text(cr, ICONS[i], tx, ty - 16, 25, (0.537, 0.706, 0.98, 1), 'Symbols Nerd Font')
             text(cr, label, tx, ty + 16, 13, (0.80, 0.84, 0.96, 1), bold=selected)
             text(cr, str(i + 1), cx + math.cos(angle) * radius * 0.91,
                  cy + math.sin(angle) * radius * 0.91, 10, (0.65, 0.68, 0.78, 1))
+            cr.restore()
         cr.new_path()
         cr.arc(cx, cy, inner - 5, 0, math.tau)
         cr.set_source_rgba(0.067, 0.067, 0.106, 0.98)
@@ -378,8 +432,7 @@ def run(args, x, handoff=None):
                 point = (ev.key.x_root, ev.key.y_root)
                 if point != last_pointer:
                     last_pointer = point
-                    selection = sector(point[0] / scale - geometry.x, point[1] / scale - geometry.y, cx, cy, inner, radius)
-                    area.queue_draw()
+                    choose(sector(point[0] / scale - geometry.x, point[1] / scale - geometry.y, cx, cy, inner, radius))
             elif ev.type == 4:  # ButtonPress: button shares the keycode field.
                 if ev.key.keycode == 1:
                     finish(selection)
@@ -395,10 +448,10 @@ def run(args, x, handoff=None):
                 elif sym in (0xff0d, 0xff8d):
                     finish(selection)
                 elif ord('1') <= sym <= ord('8'):
-                    selection = sym - ord('1')
+                    choose(sym - ord('1'))
                 elif sym in (0xff09, 0xfe20, 0xff51, 0xff53):
                     step = -1 if sym in (0xfe20, 0xff51) or (sym == 0xff09 and ev.key.state & 1) else 1
-                    selection = (selection + step) % 8 if selection is not None else (0 if step == 1 else 7)
+                    choose((selection + step) % 8 if selection is not None else (0 if step == 1 else 7))
                 area.queue_draw()
             elif ev.type == 3:
                 key_down.discard(x.lib.XLookupKeysym(C.byref(ev.key), 0))
