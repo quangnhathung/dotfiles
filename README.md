@@ -481,6 +481,8 @@ Sửa `polybar/.config/polybar/modules/*.ini` để thêm/xóa module trên than
 
 Thanh rộng 78%, cao 44px, cách mép trên 12px, bo góc 16px. SSID giới hạn 18 ký tự; tên bài hát 28 ký tự để tránh lấn workspace. Thiết bị mặc định giữ theo máy hiện tại: Wi-Fi `wlan0`, pin `BAT1`, adapter `ACAD`.
 
+Workspace hiển thị bằng số 1–9; workspace trống được ẩn, trừ workspace đang chọn. Workspace đang chọn có nền lavender và số tối; workspace có cửa sổ dùng chữ sáng, trạng thái urgent dùng chữ hồng đỏ. Các số dùng font monospace và padding ngang 8px.
+
 Kiểm thử lifecycle và module script không cần desktop thật:
 
 ```bash
@@ -491,7 +493,7 @@ Layout hiện tại:
 
 ```
 [Left]  power | user | wifi | cpu | mic-status | kew
-[Center] bspwm workspace dots
+[Center] bspwm workspace numbers
 [Right] gpu | pulseaudio | battery | date
 ```
 
