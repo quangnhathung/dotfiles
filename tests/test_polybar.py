@@ -135,12 +135,12 @@ class PolybarLifecycleTests(unittest.TestCase):
                 except ProcessLookupError: pass
         self.temp.cleanup()
 
-    def run_script(self, name, **env):
-        return subprocess.run(['bash', str(self.config / name)], env=dict(self.env, **env),
+    def run_script(self, name, *args, **env):
+        return subprocess.run(['bash', str(self.config / name), *args], env=dict(self.env, **env),
                               capture_output=True, text=True, timeout=8)
 
-    def ok(self, name, **env):
-        result = self.run_script(name, **env)
+    def ok(self, name, *args, **env):
+        result = self.run_script(name, *args, **env)
         self.assertEqual(result.returncode, 0, result.stderr)
         return result
 
@@ -151,20 +151,35 @@ class PolybarLifecycleTests(unittest.TestCase):
     def pid(self):
         return self.state.joinpath('bar.pid').read_text().split()[0]
 
+    def events_for(self, name):
+        file = 'bar.pid' if name == 'island' else 'dot.pid'
+        pid = (self.state / file).read_text().split()[0]
+        return [e[1] for e in self.events() if e[0] == pid]
+
+    def state_name(self):
+        return (self.state / 'state').read_text().strip()
+
+    def expand(self, **env):
+        self.ok('peek.sh', **env)
+        self.ok('peek.sh', 'expand', **env)
+
     def test_peek_starts_hidden_bar_and_toggles(self):
         self.ok('peek.sh')
-        self.assertEqual([e[1] for e in self.events()], ['hide', 'show'])
-        self.assertTrue((self.state / 'visible').exists())
+        self.assertEqual(self.events_for('island'), ['hide'])
+        self.assertEqual(self.events_for('dot'), ['hide', 'show'])
+        self.assertEqual(self.state_name(), 'dot')
+        self.assertFalse((self.state / 'visible').exists())
         self.ok('peek.sh')
         self.assertEqual(self.events()[-1][1], 'hide')
         self.assertFalse((self.state / 'visible').exists())
-        self.assertEqual((self.base / 'pids').read_text().count('\n'), 1)
+        self.assertEqual(self.state_name(), 'hidden')
+        self.assertEqual((self.base / 'pids').read_text().count('\n'), 2)
 
     def test_failed_animation_falls_back_to_ipc_for_both_directions(self):
         (self.config / 'scripts/reveal.py').write_text('raise SystemExit(1)\n')
+        self.expand(DISPLAY=':test')
         self.ok('peek.sh', DISPLAY=':test')
-        self.ok('peek.sh', DISPLAY=':test')
-        self.assertEqual([e[1] for e in self.events()], ['hide', 'show', 'hide'])
+        self.assertEqual(self.events_for('island'), ['hide', 'show', 'hide'])
         self.assertFalse((self.state / 'visible').exists())
         self.assertIn('Reveal unavailable', (self.state / 'polybar.log').read_text())
 
@@ -221,20 +236,21 @@ class PolybarLifecycleTests(unittest.TestCase):
         for child in children:
             _, error = child.communicate(timeout=8)
             self.assertEqual(child.returncode, 0, error)
-        self.assertEqual([e[1] for e in self.events()], ['hide'] + ['show', 'hide'] * 3)
+        self.assertEqual(self.events_for('dot'), ['hide'] + ['show', 'hide'] * 3)
+        self.assertEqual(self.state_name(), 'hidden')
         self.assertFalse((self.state / 'visible').exists())
 
     def test_old_timer_cannot_hide_new_peek_or_restarted_bar(self):
-        self.ok('peek.sh')
+        self.expand()
         first = self.pid()
         time.sleep(1.2)
         self.ok('peek.sh')  # hide; invalidate timer 1
-        self.ok('peek.sh')  # show; timer 2
+        self.expand()  # show dot and expand; timer 2
         time.sleep(1.2)
         self.ok('launch.sh')  # restart hidden; invalidate timer 2
         second = self.pid()
         self.assertNotEqual(first, second)
-        self.ok('peek.sh')  # timer 3
+        self.expand()  # timer 3
         shown = time.monotonic()
         time.sleep(6.8)  # both obsolete timers have now expired
         self.assertTrue((self.state / 'visible').exists())
@@ -242,7 +258,48 @@ class PolybarLifecycleTests(unittest.TestCase):
         while (self.state / 'visible').exists() and time.monotonic() - shown < 9:
             time.sleep(.1)
         self.assertFalse((self.state / 'visible').exists())
-        self.assertEqual(self.events()[-1], [second, 'hide'])
+        self.assertEqual(self.events_for('island')[-1], 'hide')
+        self.assertEqual(self.state_name(), 'dot')
+
+    def test_dot_does_not_auto_hide(self):
+        self.ok('peek.sh')
+        time.sleep(8.3)
+        self.assertEqual(self.state_name(), 'dot')
+        self.assertEqual(self.events_for('dot'), ['hide', 'show'])
+        self.assertFalse((self.state / 'visible').exists())
+
+    def test_double_click_does_not_toggle_or_restart_timer(self):
+        self.expand()
+        token = (self.state / 'visible').read_text()
+        self.ok('peek.sh', 'expand')
+        self.assertEqual((self.state / 'visible').read_text(), token)
+        self.assertEqual(self.state_name(), 'expanded')
+        self.assertEqual(self.events_for('island'), ['hide', 'show'])
+        self.ok('peek.sh')
+        self.assertEqual(self.state_name(), 'hidden')
+
+    def test_stale_click_while_hidden_is_ignored(self):
+        self.ok('launch.sh')
+        self.ok('peek.sh', 'expand')
+        self.assertEqual(self.state_name(), 'hidden')
+        self.assertEqual(self.events_for('dot'), ['hide'])
+        self.assertEqual(self.events_for('island'), ['hide'])
+
+    def test_missing_island_recovers_when_dot_is_clicked(self):
+        self.ok('peek.sh')
+        first = self.pid()
+        os.kill(int(first), signal.SIGKILL)
+        self.ok('peek.sh', 'expand')
+        self.assertNotEqual(self.pid(), first)
+        self.assertEqual(self.state_name(), 'expanded')
+
+    def test_missing_dot_recovers_on_next_toggle(self):
+        self.ok('launch.sh')
+        old = (self.state / 'dot.pid').read_text().split()[0]
+        os.kill(int(old), signal.SIGKILL)
+        self.ok('peek.sh')
+        self.assertNotEqual((self.state / 'dot.pid').read_text().split()[0], old)
+        self.assertEqual(self.state_name(), 'dot')
 
     def test_shutdown_timeout_preserves_the_owned_pid(self):
         self.ok('launch.sh', TEST_IGNORE_TERM='1')
