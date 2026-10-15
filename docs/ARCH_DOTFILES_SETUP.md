@@ -126,7 +126,7 @@ sudo pacman -S --needed \
   libnotify polkit-gnome brightnessctl util-linux coreutils
 
 # Radial menu: dùng Python hệ thống cùng GTK4/Cairo
-sudo pacman -S --needed python python-gobject python-cairo gtk4 libx11
+sudo pacman -S --needed python python-gobject python-cairo gtk4 libx11 libxext
 
 # Audio: wpctl, pactl và giao diện tương thích PulseAudio cho Polybar
 sudo pacman -S --needed pipewire pipewire-audio pipewire-pulse \
@@ -414,6 +414,8 @@ fc-match 'Symbols Nerd Font'
 `fc-match` cần trả đúng họ font thay vì font fallback khác. Radial check phải in `OK: GTK ... Cairo ... X11`; lệnh này kiểm tra dependency, không mở menu. Dùng `/usr/bin/python` vì launcher hiện dùng Python hệ thống, không phải interpreter từ pyenv/venv.
 
 Icon ứng dụng dựa vào icon theme và file `.desktop`. Cài `papirus-icon-theme`/Adwaita; ứng dụng tự cài không có `.desktop` có thể xuất hiện bằng icon dự phòng.
+
+Hiệu ứng Polybar mở từ tâm cần `/usr/bin/python`, `libx11`, `libxext`, `xdotool` và extension X11 Shape. Cấu hình Picom trong repo đã loại Polybar khỏi zoom/fade để không chồng hiệu ứng. Thanh hé lộ trong 240 ms, thu lại trong 180 ms; chữ giữ nguyên tỷ lệ. Có thể thử tắt bằng `POLYBAR_ANIMATION=0 ~/.config/polybar/peek.sh`. Khi helper lỗi, script tự dùng hiện/ẩn tức thời và ghi lý do vào log Polybar. Thời lượng chỉnh tại `OPEN_SECONDS` và `CLOSE_SECONDS` trong `polybar/.config/polybar/scripts/reveal.py`.
 
 ### 7.2 Bộ gõ Fcitx5
 

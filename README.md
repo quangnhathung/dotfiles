@@ -422,6 +422,8 @@ Chức năng: Khởi động lại riêng Polybar island dùng cấu hình này,
 
 Chức năng: Bật/tắt Polybar bằng `Super + b`, tự ẩn sau 8 giây. Nếu bar chưa chạy, script tự khởi động. Các lần bấm được tuần tự hóa bằng `flock`; timer cũ không ẩn nhầm lần peek mới hoặc bar vừa restart.
 
+Thanh hé lộ ngang từ tâm trong 240 ms và thu về tâm trong 180 ms, với chuyển động chậm dần. Chữ/icon giữ nguyên tỷ lệ, các module giữ nguyên vị trí. Timer 8 giây bắt đầu khi mở hoàn toàn. Helper `scripts/reveal.py` dùng Python hệ thống, `libx11`, `libxext`, `xdotool` và X11 Shape; nếu không dùng được, script hiện/ẩn tức thời. Picom loại Polybar khỏi zoom/fade để hiệu ứng không chồng nhau. Thời lượng nằm ở `OPEN_SECONDS`/`CLOSE_SECONDS` trong helper. Để tắt hiệu ứng, đặt `export POLYBAR_ANIMATION=0` trong môi trường phiên trước khi chạy `peek.sh`; thử một lần bằng `POLYBAR_ANIMATION=0 ~/.config/polybar/peek.sh`.
+
 Trạng thái và log nằm trong `$XDG_RUNTIME_DIR/polybar-island/`; nếu thiếu biến này, dùng `/tmp/polybar-island-$UID/` riêng với quyền `0700`. `bar.pid` lưu PID cùng thời điểm khởi tạo tiến trình để tránh dùng nhầm PID cũ. Log `polybar.log` xoay vòng khoảng 64 KiB và giữ một bản `.1`. Phụ thuộc runtime: Bash, `flock` (util-linux), `timeout` (coreutils), `polybar-msg`; `xdotool` giúp nâng bar lên trên cửa sổ khác.
 
 ### `~/.config/polybar/scripts/gpu.sh`
