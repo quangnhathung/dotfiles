@@ -212,7 +212,7 @@ class ModuleScriptTests(unittest.TestCase):
                               capture_output=True, text=True, timeout=3)
 
     def test_mic_active_idle_and_failure(self):
-        for body, expected in [("printf '42\\tApp\\n'", '󰍬 On\n'), ('exit 0', ''), ('exit 1', '')]:
+        for body, expected in [("printf '42\\tApp\\n'", '󰍬%{O8}On\n'), ('exit 0', ''), ('exit 1', '')]:
             self.stub('pactl', body)
             result = self.script('mic.sh')
             self.assertEqual(result.stdout, expected)
