@@ -325,6 +325,49 @@ Hệ thống sử dụng bảng màu **Catppuccin Mocha** chính, phối một p
 
 ## Phím Tắt
 
+### Radial menu (GTK4 / X11)
+
+Giữ **Super + G** để mở vòng tròn giữa màn hình đang focus. Rê chuột chọn một
+trong tám hướng rồi thả **G hoặc Super** để chạy. Con trỏ giữ nguyên vị trí;
+menu chỉ chọn theo chuột sau khi bạn rê. Thả khi chưa chọn, rê vào tâm/vùng
+ngoài vòng, nhấn **Escape** hoặc chuột phải để hủy.
+
+Phím **1–8** chọn hướng; **Tab / Shift+Tab / trái / phải** chuyển lựa chọn.
+**Enter** hoặc nhấp trái xác nhận. Khi xác nhận sớm, menu đợi bạn nhả tổ hợp
+Super+G trước khi mở ứng dụng/menu phụ.
+
+| Hướng (từ trên, theo chiều kim đồng hồ) | Hành động |
+|---|---|
+| 1. Browser | Chọn profile bằng `chrome-picker.sh` |
+| 2. Code | VS Code |
+| 3. Terminal | Alacritty |
+| 4. Files | Thunar tại thư mục home |
+| 5. Clipboard | Greenclip/Rofi, dán về cửa sổ trước đó |
+| 6. Screenshot | Flameshot chọn vùng |
+| 7. Workspace | Chọn desktop trên màn hình hiện tại bằng Rofi |
+| 8. System | Power menu hiện có |
+
+Chương trình: `local/.local/bin/radial-menu`, dùng `/usr/bin/python`, GTK4,
+PyGObject, Cairo và libX11 có sẵn; không dùng Python từ pyenv. Cấu hình trong
+repo được liên kết bằng Stow như các script khác. Reload sxhkd sau khi cập nhật:
+
+```bash
+pkill -USR1 -x sxhkd
+pkill -USR1 -x picom         # nạp quy tắc riêng để overlay không zoom/fade
+radial-menu --check          # kiểm tra thư viện và lệnh hành động
+radial-menu --dry-run        # thử chọn, chỉ in kết quả, không chạy hành động
+radial-menu                  # mở bằng lệnh, Enter/click xác nhận
+```
+
+Binding `super + ~g` dùng lệnh đồng bộ (`;`) với `--hold --sxhkd` để chuyển
+focus sang overlay trước khi sxhkd nhường keyboard grab. Giữ nguyên hai ký hiệu
+này để chế độ giữ phím hoạt động và tránh truyền tổ hợp vào ứng dụng phía dưới.
+
+Chỉ một overlay chạy cùng lúc. Menu tự trả input grab khi đóng hoặc gặp lỗi;
+lỗi được ghi ra stderr, thông báo qua Dunst và lưu trong
+`$XDG_RUNTIME_DIR/radial-menu.log` (xoay vòng 64 KiB). Nếu cần đóng từ terminal:
+`pkill -TERM -f '^/usr/bin/python .*[/]radial-menu( --hold --sxhkd)?$'`.
+
 ### Di chuyển cửa sổ (bspwm)
 
 | Phím | Chức năng |

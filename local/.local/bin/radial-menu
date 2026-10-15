@@ -1,0 +1,515 @@
+#!/usr/bin/python
+"""Catppuccin radial launcher for bspwm/X11. No extra Python packages required."""
+import argparse
+import ctypes as C
+import fcntl
+import math
+import logging
+from logging.handlers import RotatingFileHandler
+import os
+from pathlib import Path
+import signal
+import select
+import subprocess
+import sys
+import time
+
+
+LABELS = ('Browser', 'Code', 'Terminal', 'Files', 'Clipboard', 'Screenshot', 'Workspace', 'System')
+ICONS = ('\uf0ac', '\uf121', '\uf120', '\uf07b', '\uf0ea', '\uf030', '\uf009', '\uf011')
+HOME = Path.home()
+BIN = HOME / '.local/bin'
+
+
+def configure_logging():
+    runtime = Path(os.environ.get('XDG_RUNTIME_DIR', f'/tmp/radial-menu-{os.getuid()}'))
+    runtime.mkdir(mode=0o700, exist_ok=True)
+    handler = RotatingFileHandler(runtime / 'radial-menu.log', maxBytes=65536, backupCount=1)
+    handler.setFormatter(logging.Formatter('%(asctime)s %(levelname)s %(message)s'))
+    logging.getLogger().addHandler(handler)
+    logging.getLogger().setLevel(logging.INFO)
+    return runtime
+
+
+def sector(x, y, cx, cy, inner, outer):
+    """Clockwise, starting at north; boundaries belong to the next sector."""
+    dx, dy = x - cx, y - cy
+    if not inner <= math.hypot(dx, dy) <= outer:
+        return None
+    return int(((math.atan2(dy, dx) + math.pi / 2 + math.pi / 8) % math.tau) / (math.pi / 4)) % 8
+
+
+def launch(argv, **kwargs):
+    return subprocess.Popen([str(a) for a in argv], start_new_session=True, **kwargs)
+
+
+def notify(message):
+    logging.error(message)
+    print(f'radial-menu: {message}', file=sys.stderr, flush=True)
+    try:
+        launch(['notify-send', '-a', 'Radial Menu', 'Radial Menu', message])
+    except OSError:
+        pass
+
+
+def dispatch(index, monitor):
+    """Runs after the overlay exits, so menus inherit neither its grabs nor Super."""
+    process = None
+    if index == 0:
+        process = launch([BIN / 'chrome-picker.sh'])
+    elif index == 1:
+        process = launch(['code'])
+    elif index == 2:
+        process = launch(['alacritty'])
+    elif index == 3:
+        process = launch(['thunar', HOME])
+    elif index == 4:
+        result = subprocess.run([
+            'rofi', '-modi', 'clipboard:greenclip print', '-show', 'clipboard',
+            '-run-command', '{cmd}', '-theme', str(HOME / '.config/rofi/greenclip.rasi'),
+        ], check=False)
+        if result.returncode == 0:
+            time.sleep(0.2)
+            subprocess.run(['xdotool', 'key', 'Shift+Insert'], check=True)
+        elif result.returncode != 1:
+            raise RuntimeError(f'Clipboard menu exited with status {result.returncode}')
+    elif index == 5:
+        shot = HOME / 'flameshot-13.3.AppImage'
+        if not os.access(shot, os.X_OK):
+            raise RuntimeError(f'Không tìm thấy Flameshot: {shot}')
+        process = launch([shot, 'gui'])
+    elif index == 6:
+        ids = subprocess.check_output(['bspc', 'query', '-D', '-m', monitor], text=True).splitlines()
+        current = subprocess.check_output(['bspc', 'query', '-D', '-d', 'focused'], text=True).strip()
+        names = [subprocess.check_output(['bspc', 'query', '-D', '-d', d, '--names'], text=True).strip() for d in ids]
+        args = ['rofi', '-dmenu', '-i', '-no-custom', '-format', 'i', '-p', 'Workspace',
+                '-theme', str(HOME / '.config/rofi/config.rasi')]
+        if current in ids:
+            args += ['-a', str(ids.index(current)), '-selected-row', str(ids.index(current))]
+        result = subprocess.run(args, input='\n'.join(names), capture_output=True, text=True)
+        if result.returncode == 0:
+            selected = int(result.stdout.strip())
+            if not 0 <= selected < len(ids):
+                raise RuntimeError('Workspace selection out of range')
+            subprocess.run(['bspc', 'desktop', '-f', ids[selected]], check=True)
+        elif result.returncode != 1:
+            raise RuntimeError(result.stderr.strip() or 'Workspace menu failed')
+    elif index == 7:
+        process = launch([BIN / 'powermenu.sh'])
+    if process is not None:
+        status = process.wait()
+        # Existing Rofi helper scripts use 1 when their menu is cancelled.
+        if status and not (index in (0, 7) and status == 1):
+            raise RuntimeError(f'{LABELS[index]} exited with status {status}')
+
+
+class KeyEvent(C.Structure):
+    _fields_ = [('type', C.c_int), ('serial', C.c_ulong), ('send_event', C.c_int),
+                ('display', C.c_void_p), ('window', C.c_ulong), ('root', C.c_ulong),
+                ('subwindow', C.c_ulong), ('time', C.c_ulong), ('x', C.c_int),
+                ('y', C.c_int), ('x_root', C.c_int), ('y_root', C.c_int),
+                ('state', C.c_uint), ('keycode', C.c_uint), ('same_screen', C.c_int)]
+
+
+class Event(C.Union):
+    _fields_ = [('type', C.c_int), ('key', KeyEvent), ('pad', C.c_long * 24)]
+
+
+class Attributes(C.Structure):
+    _fields_ = [('background_pixmap', C.c_ulong), ('background_pixel', C.c_ulong),
+                ('border_pixmap', C.c_ulong), ('border_pixel', C.c_ulong),
+                ('bit_gravity', C.c_int), ('win_gravity', C.c_int),
+                ('backing_store', C.c_int), ('backing_planes', C.c_ulong),
+                ('backing_pixel', C.c_ulong), ('save_under', C.c_int),
+                ('event_mask', C.c_long), ('do_not_propagate_mask', C.c_long),
+                ('override_redirect', C.c_int), ('colormap', C.c_ulong), ('cursor', C.c_ulong)]
+
+
+class ClassHint(C.Structure):
+    _fields_ = [('res_name', C.c_char_p), ('res_class', C.c_char_p)]
+
+
+class X11:
+    def __init__(self):
+        self.lib = C.CDLL('libX11.so.6')
+        signatures = {
+            'XOpenDisplay': (C.c_void_p, [C.c_char_p]),
+            'XDefaultRootWindow': (C.c_ulong, [C.c_void_p]),
+            'XQueryPointer': (C.c_int, [C.c_void_p, C.c_ulong, C.POINTER(C.c_ulong), C.POINTER(C.c_ulong), C.POINTER(C.c_int), C.POINTER(C.c_int), C.POINTER(C.c_int), C.POINTER(C.c_int), C.POINTER(C.c_uint)]),
+            'XKeysymToKeycode': (C.c_ubyte, [C.c_void_p, C.c_ulong]),
+            'XQueryKeymap': (C.c_int, [C.c_void_p, C.c_void_p]),
+            'XSetInputFocus': (C.c_int, [C.c_void_p, C.c_ulong, C.c_int, C.c_ulong]),
+            'XChangeWindowAttributes': (C.c_int, [C.c_void_p, C.c_ulong, C.c_ulong, C.POINTER(Attributes)]),
+            'XMoveResizeWindow': (C.c_int, [C.c_void_p, C.c_ulong, C.c_int, C.c_int, C.c_uint, C.c_uint]),
+            'XSetClassHint': (C.c_int, [C.c_void_p, C.c_ulong, C.POINTER(ClassHint)]),
+            'XCreateFontCursor': (C.c_ulong, [C.c_void_p, C.c_uint]),
+            'XFreeCursor': (C.c_int, [C.c_void_p, C.c_ulong]),
+            'XRaiseWindow': (C.c_int, [C.c_void_p, C.c_ulong]),
+            'XGrabKeyboard': (C.c_int, [C.c_void_p, C.c_ulong, C.c_int, C.c_int, C.c_int, C.c_ulong]),
+            'XGrabPointer': (C.c_int, [C.c_void_p, C.c_ulong, C.c_int, C.c_uint, C.c_int, C.c_int, C.c_ulong, C.c_ulong, C.c_ulong]),
+            'XUngrabKeyboard': (C.c_int, [C.c_void_p, C.c_ulong]),
+            'XUngrabPointer': (C.c_int, [C.c_void_p, C.c_ulong]),
+            'XPending': (C.c_int, [C.c_void_p]),
+            'XNextEvent': (C.c_int, [C.c_void_p, C.POINTER(Event)]),
+            'XLookupKeysym': (C.c_ulong, [C.POINTER(KeyEvent), C.c_int]),
+            'XFlush': (C.c_int, [C.c_void_p]),
+            'XSync': (C.c_int, [C.c_void_p, C.c_int]),
+            'XCloseDisplay': (C.c_int, [C.c_void_p]),
+        }
+        for name, (restype, argtypes) in signatures.items():
+            fn = getattr(self.lib, name)
+            fn.restype, fn.argtypes = restype, argtypes
+        self.display = self.lib.XOpenDisplay(None)
+        if not self.display:
+            raise RuntimeError('Không kết nối được X11; chạy trong phiên bspwm/X11.')
+        self.keyboard_grabbed = self.pointer_grabbed = False
+        self.cursor = self.lib.XCreateFontCursor(self.display, 68)  # XC_left_ptr
+        self.g = self.lib.XKeysymToKeycode(self.display, ord('g'))
+        self.supers = [self.lib.XKeysymToKeycode(self.display, k) for k in (0xffeb, 0xffec)]
+
+    def held(self):
+        bits = (C.c_ubyte * 32)()
+        self.lib.XQueryKeymap(self.display, bits)
+        down = lambda k: bool(k and bits[k // 8] & (1 << (k % 8)))
+        return down(self.g), any(down(k) for k in self.supers)
+
+    def pointer(self):
+        root, child = C.c_ulong(), C.c_ulong()
+        rx, ry, wx, wy, mask = C.c_int(), C.c_int(), C.c_int(), C.c_int(), C.c_uint()
+        self.lib.XQueryPointer(self.display, self.lib.XDefaultRootWindow(self.display),
+                              C.byref(root), C.byref(child), C.byref(rx), C.byref(ry),
+                              C.byref(wx), C.byref(wy), C.byref(mask))
+        return rx.value, ry.value
+
+    def release(self):
+        if self.keyboard_grabbed:
+            self.lib.XUngrabKeyboard(self.display, 0)
+        if self.pointer_grabbed:
+            self.lib.XUngrabPointer(self.display, 0)
+        self.keyboard_grabbed = self.pointer_grabbed = False
+        self.lib.XSync(self.display, False)
+
+    def close(self):
+        self.release()
+        self.lib.XFreeCursor(self.display, self.cursor)
+        self.lib.XCloseDisplay(self.display)
+
+
+def run(args, x, handoff=None):
+    import gi
+    gi.require_version('Gtk', '4.0')
+    gi.require_version('GdkX11', '4.0')
+    from gi.repository import Gtk, Gdk, GLib, GLibUnix, Pango, PangoCairo
+
+    Gtk.init()
+    display = Gdk.Display.get_default()
+    if display is None or not display.__class__.__name__.startswith('X11'):
+        raise RuntimeError('Radial Menu yêu cầu backend GTK X11.')
+    try:
+        monitor_name = subprocess.check_output(['bspc', 'query', '-M', '-m', 'focused', '--names'], text=True).strip()
+    except (OSError, subprocess.CalledProcessError):
+        monitor_name = ''
+    monitors = list(display.get_monitors())
+    monitor = next((m for m in monitors if m.get_connector() == monitor_name), monitors[0])
+    monitor_name = monitor.get_connector()
+    geometry = monitor.get_geometry()
+    scale = monitor.get_scale_factor()
+    width, height = geometry.width, geometry.height
+    cx, cy = width / 2, height / 2
+    radius = min(240, width * 0.43, height * 0.40)
+    inner = radius * 0.32
+    selection = None
+    outcome = None
+    closing = False
+    ready = False
+    grabbed_at = None
+    # Grabbing/mapping can synthesize a stationary MotionNotify. Ignore it so it
+    # cannot select an initial sector or overwrite a keyboard selection.
+    last_pointer = x.pointer()
+    key_down = set()
+    loop = GLib.MainLoop()
+    window = Gtk.Window(title='Radial Menu')
+    window.set_decorated(False)
+    window.set_resizable(False)
+    window.set_default_size(width, height)
+    window.set_cursor_from_name('default')
+    area = Gtk.DrawingArea()
+    window.set_child(area)
+    css = Gtk.CssProvider()
+    css.load_from_data(b'window { background-color: transparent; box-shadow: none; }')
+    Gtk.StyleContext.add_provider_for_display(display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    def text(cr, value, px, py, size, color, font='Adwaita Sans', bold=False):
+        layout = PangoCairo.create_layout(cr)
+        desc = Pango.FontDescription()
+        desc.set_family(font)
+        desc.set_absolute_size(size * Pango.SCALE)
+        if bold:
+            desc.set_weight(Pango.Weight.BOLD)
+        layout.set_font_description(desc)
+        layout.set_text(value, -1)
+        tw, th = layout.get_pixel_size()
+        cr.set_source_rgba(*color)
+        cr.move_to(px - tw / 2, py - th / 2)
+        PangoCairo.show_layout(cr, layout)
+
+    def draw(widget, cr, w, h):
+        cr.set_source_rgba(0.035, 0.035, 0.06, 0.44)
+        cr.paint()
+        for i, label in enumerate(LABELS):
+            angle = -math.pi / 2 + i * math.pi / 4
+            a, b = angle - math.pi / 8 + 0.014, angle + math.pi / 8 - 0.014
+            cr.new_path()
+            cr.arc(cx, cy, radius, a, b)
+            cr.arc_negative(cx, cy, inner, b, a)
+            cr.close_path()
+            selected = i == selection
+            cr.set_source_rgba(*( (0.22, 0.30, 0.46, 0.98) if selected else (0.118, 0.118, 0.18, 0.98)))
+            cr.fill_preserve()
+            cr.set_source_rgba(*( (0.537, 0.706, 0.98, 1) if selected else (0.27, 0.28, 0.36, 0.9)))
+            cr.set_line_width(2 if selected else 1)
+            cr.stroke()
+            tx, ty = cx + math.cos(angle) * radius * 0.68, cy + math.sin(angle) * radius * 0.68
+            text(cr, ICONS[i], tx, ty - 16, 25, (0.537, 0.706, 0.98, 1), 'Symbols Nerd Font')
+            text(cr, label, tx, ty + 16, 13, (0.80, 0.84, 0.96, 1), bold=selected)
+            text(cr, str(i + 1), cx + math.cos(angle) * radius * 0.91,
+                 cy + math.sin(angle) * radius * 0.91, 10, (0.65, 0.68, 0.78, 1))
+        cr.new_path()
+        cr.arc(cx, cy, inner - 5, 0, math.tau)
+        cr.set_source_rgba(0.067, 0.067, 0.106, 0.98)
+        cr.fill()
+        text(cr, 'SUPER + G', cx, cy - 12, 12, (0.537, 0.706, 0.98, 1), bold=True)
+        text(cr, LABELS[selection] if selection is not None else 'Chọn hướng', cx, cy + 13, 12, (0.80, 0.84, 0.96, 1))
+        text(cr, 'Giữ Super + G · Thả để chọn' if args.hold else 'Chọn hướng · Enter / Click để mở',
+             cx, cy + radius + 27, 13, (0.80, 0.84, 0.96, 1))
+        text(cr, '1–8 / Tab / ← → chọn   ·   Esc hủy', cx, cy + radius + 50, 11, (0.65, 0.68, 0.78, 1))
+
+    area.set_draw_func(draw)
+
+    def finish(index=None):
+        nonlocal closing, outcome
+        if closing:
+            return
+        closing, outcome = True, index
+        # Remain mapped but invisible until the chord is released. Unmapping
+        # would release X's active grab and let autorepeat reach sxhkd/apps.
+        window.set_opacity(0)
+        deadline = time.monotonic() + 10
+
+        def complete():
+            nonlocal outcome
+            if any(x.held()) and time.monotonic() < deadline:
+                return True
+            if any(x.held()):
+                outcome = None
+            x.release()
+            window.set_visible(False)
+            loop.quit()
+            return False
+
+        if complete():
+            GLib.timeout_add(8, complete)
+
+    def realize(widget):
+        nonlocal xid
+        surface = widget.get_surface()
+        # GDK creates the resource on a separate X connection. Flush it before Xlib uses the XID.
+        display.sync()
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore', DeprecationWarning)
+            xid = surface.get_xid()
+        attrs = Attributes()
+        attrs.override_redirect = True
+        x.lib.XChangeWindowAttributes(x.display, xid, 1 << 9, C.byref(attrs))
+        hint = ClassHint(b'radial-menu', b'RadialMenu')
+        x.lib.XSetClassHint(x.display, xid, C.byref(hint))
+        x.lib.XMoveResizeWindow(x.display, xid, geometry.x * scale, geometry.y * scale, width * scale, height * scale)
+        x.lib.XSync(x.display, False)
+
+    def mapped(widget):
+        nonlocal grabbed_at
+        display.sync()
+        x.lib.XRaiseWindow(x.display, xid)
+        if handoff is not None:
+            # sxhkd's synchronous replay binding waits until focus is safely on
+            # this mapped overlay. Its replay then releases the passive grab,
+            # without leaking Super+G to the previously focused application.
+            x.lib.XSetInputFocus(x.display, xid, 1, 0)
+            x.lib.XSync(x.display, False)
+            os.write(handoff, b'1')
+            os.close(handoff)
+        else:
+            x.lib.XFlush(x.display)
+        grabbed_at = time.monotonic()
+
+    def tick():
+        nonlocal ready, selection, last_pointer
+        if closing:
+            return False
+        if args.hold and not ready and not all(x.held()):
+            finish()
+            return False
+        if grabbed_at is None:
+            return True
+        if not ready:
+            if not x.keyboard_grabbed:
+                keyboard_status = x.lib.XGrabKeyboard(x.display, xid, False, 1, 1, 0)
+                x.keyboard_grabbed = keyboard_status == 0
+            if not x.pointer_grabbed:
+                pointer_status = x.lib.XGrabPointer(x.display, xid, False, 4 | 8 | 64, 1, 1, 0, x.cursor, 0)
+                x.pointer_grabbed = pointer_status == 0
+            x.lib.XFlush(x.display)
+            ready = x.keyboard_grabbed and x.pointer_grabbed
+            if ready:
+                logging.info('Input ready')
+                if args.dry_run:
+                    print('READY', file=sys.stderr, flush=True)
+            if not ready:
+                if time.monotonic() - grabbed_at > 0.5:
+                    notify(f'Không lấy được input grab; menu đã hủy (keyboard={locals().get("keyboard_status")}, pointer={locals().get("pointer_status")}).')
+                    finish()
+                    return False
+                return True
+        while x.lib.XPending(x.display):
+            ev = Event()
+            x.lib.XNextEvent(x.display, C.byref(ev))
+            if ev.type == 6:  # MotionNotify: key and motion structures share root coordinates.
+                point = (ev.key.x_root, ev.key.y_root)
+                if point != last_pointer:
+                    last_pointer = point
+                    selection = sector(point[0] / scale - geometry.x, point[1] / scale - geometry.y, cx, cy, inner, radius)
+                    area.queue_draw()
+            elif ev.type == 4:  # ButtonPress: button shares the keycode field.
+                if ev.key.keycode == 1:
+                    finish(selection)
+                elif ev.key.keycode == 3:
+                    finish()
+            elif ev.type == 2:
+                sym = x.lib.XLookupKeysym(C.byref(ev.key), 0)
+                if sym in key_down:
+                    continue
+                key_down.add(sym)
+                if sym == 0xff1b:
+                    finish()
+                elif sym in (0xff0d, 0xff8d):
+                    finish(selection)
+                elif ord('1') <= sym <= ord('8'):
+                    selection = sym - ord('1')
+                elif sym in (0xff09, 0xfe20, 0xff51, 0xff53):
+                    step = -1 if sym in (0xfe20, 0xff51) or (sym == 0xff09 and ev.key.state & 1) else 1
+                    selection = (selection + step) % 8 if selection is not None else (0 if step == 1 else 7)
+                area.queue_draw()
+            elif ev.type == 3:
+                key_down.discard(x.lib.XLookupKeysym(C.byref(ev.key), 0))
+            if closing:
+                return False
+        if args.hold and not all(x.held()):
+            finish(selection)
+            return False
+        return True
+
+    xid = 0
+    window.connect('realize', realize)
+    window.connect('map', mapped)
+    window.connect('close-request', lambda *_: (finish(), True)[1])
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        GLibUnix.signal_add(GLib.PRIORITY_DEFAULT, sig, lambda: (finish(), False)[1])
+    def safe_tick():
+        try:
+            return tick()
+        except Exception as exc:
+            notify(str(exc))
+            finish()
+            return False
+
+    GLib.timeout_add(8, safe_tick)
+    window.set_visible(True)
+    loop.run()
+    window.destroy()
+    display.sync()
+    return outcome, monitor_name
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--hold', action='store_true', help='Commit when G or Super is released; for sxhkd')
+    parser.add_argument('--dry-run', action='store_true', help='Print selection without launching anything')
+    parser.add_argument('--check', action='store_true', help='Check runtime dependencies without opening a window')
+    parser.add_argument('--sxhkd', action='store_true', help='Focus-safe handoff for a synchronous replay sxhkd binding')
+    args = parser.parse_args()
+    if args.check:
+        import gi
+        import cairo
+        gi.require_version('Gtk', '4.0')
+        gi.require_version('GdkX11', '4.0')
+        from gi.repository import Gtk, GdkX11
+        import shutil
+        required = ['bspc', 'rofi', 'greenclip', 'xdotool', 'code', 'alacritty', 'thunar', 'notify-send', 'google-chrome-stable']
+        missing = [name for name in required if not shutil.which(name)]
+        missing += [str(path) for path in (BIN / 'chrome-picker.sh', BIN / 'powermenu.sh', HOME / 'flameshot-13.3.AppImage') if not os.access(path, os.X_OK)]
+        if missing:
+            raise RuntimeError('Missing: ' + ', '.join(missing))
+        print(f'OK: GTK {Gtk.get_major_version()}.{Gtk.get_minor_version()}, Cairo {cairo.version}, X11; all action commands available')
+        return
+    os.environ['GDK_BACKEND'] = 'x11'
+    runtime = configure_logging()
+    with (runtime / 'radial-menu.lock').open('w') as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        handoff = None
+        if args.sxhkd:
+            read_fd, write_fd = os.pipe()
+            child = os.fork()
+            if child:
+                os.close(write_fd)
+                try:
+                    if select.select([read_fd], [], [], 3)[0]:
+                        os.read(read_fd, 1)
+                finally:
+                    os.close(read_fd)
+                return
+            os.close(read_fd)
+            os.setsid()
+            handoff = write_fd
+        x = X11()
+        try:
+            if args.hold and not all(x.held()):
+                return
+            previous_node = subprocess.run(['bspc', 'query', '-N', '-n', 'focused'],
+                                           capture_output=True, text=True).stdout.strip()
+            outcome, monitor = run(args, x, handoff)
+            logging.info('Closed: %s', LABELS[outcome] if outcome is not None else 'cancel')
+            if previous_node:
+                subprocess.run(['bspc', 'node', previous_node, '-f'],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.run(['xdotool', 'windowfocus', previous_node],
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # Keep the single-instance lock through key release, including click/Enter cancellation.
+            deadline = time.monotonic() + 10
+            while any(x.held()) and time.monotonic() < deadline:
+                time.sleep(0.008)
+            if any(x.held()):
+                outcome = None
+        finally:
+            x.close()
+    if outcome is not None:
+        if args.dry_run:
+            print(f'SELECT {outcome + 1} {LABELS[outcome]}', flush=True)
+        else:
+            # Run a separate worker so another invocation can open while a submenu is running.
+            launch(['/usr/bin/python', str(Path(__file__).resolve()), '--dispatch', str(outcome), monitor])
+
+
+if __name__ == '__main__':
+    try:
+        if len(sys.argv) == 4 and sys.argv[1] == '--dispatch':
+            configure_logging()
+            dispatch(int(sys.argv[2]), sys.argv[3])
+        else:
+            main()
+    except Exception as exc:
+        notify(str(exc))
+        sys.exit(1)

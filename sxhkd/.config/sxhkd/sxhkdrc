@@ -6,6 +6,11 @@
 super + Return
 	alacritty
 
+# Focus-safe synchronous replay: the launcher returns once its overlay owns focus.
+# Keep both ~ and ; so sxhkd can hand off its active keyboard grab while G is held.
+super + ~g
+    ;~/.local/bin/radial-menu --hold --sxhkd
+
 # program launcher
 super + space
     pgrep -x rofi >/dev/null && killall rofi || rofi -show drun -theme ~/.config/rofi/config.rasi
