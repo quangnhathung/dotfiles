@@ -52,7 +52,7 @@ Các thành phần chính:
 
 ## Tính Năng Nổi Bật
 
-- **Polybar "Dynamic Island"** -- Thanh trạng thái nổi dạng floating, ẩn mặc định, chỉ hiển thị trong 8 giây khi được gọi (Super + b)
+- **Polybar "Dynamic Island"** -- Ctrl + B gọi chấm thu gọn; click mở thanh nổi, sau 8 giây thu lại thành chấm
 - **Catppuccin Mocha xuyên suốt** -- Màu sắc đồng bộ từ terminal, window manager đến tmux, rofi, polybar
 - **Keyboard-driven** -- Toàn bộ thao tác cửa sổ, di chuyển, khởi động ứng dụng đều bằng phím tắt
 - **GPU monitoring cả Intel lẫn NVIDIA** -- Hiển thị tần số iGPU và mức sử dụng NVIDIA trên Polybar
@@ -340,7 +340,7 @@ nền. Lỗi khởi động nền nằm trong `$XDG_RUNTIME_DIR/radial-menu-daem
 | `Super + Alt + q` | Thoát bspwm           |
 | `Super + Alt + r` | Restart bspwm         |
 | `Super + Escape`  | Reload sxhkd config   |
-| `Super + b`       | Hiển thị Polybar (8s) |
+| `Ctrl + b`        | Bật/tắt chấm và Polybar; click chấm để mở rộng |
 
 ### Tmux
 
@@ -416,15 +416,15 @@ Chức năng: Menu nguồn Rofi (grid layout, 5 tùy chọn).
 
 ### `~/.config/polybar/launch.sh`
 
-Chức năng: Khởi động lại riêng Polybar island dùng cấu hình này, ẩn mặc định và giới hạn chờ dừng/IPC tối đa 5 giây mỗi bước. Không dừng bar dùng cấu hình khác.
+Chức năng: Khởi động lại hai bar `island` và `dot` dùng cấu hình này, ẩn cả hai mặc định và giới hạn chờ dừng/IPC tối đa 5 giây mỗi bước. Không dừng bar dùng cấu hình khác.
 
 ### `~/.config/polybar/peek.sh`
 
-Chức năng: Bật/tắt Polybar bằng `Super + b`, tự ẩn sau 8 giây. Nếu bar chưa chạy, script tự khởi động. Các lần bấm được tuần tự hóa bằng `flock`; timer cũ không ẩn nhầm lần peek mới hoặc bar vừa restart.
+Chức năng: `Ctrl + b` bật/tắt cả cụm. Khi bật, chấm lavender hiện ở giữa mép trên và không tự tắt. Click trái vào chấm gọi `peek.sh expand`, mở thanh trong 8 giây rồi thu lại thành chấm. Nhấn Ctrl + B khi chấm hoặc thanh đang hiện sẽ ẩn hoàn toàn. Nếu một bar chết, lần gọi tiếp theo khôi phục nó. Các thao tác được tuần tự hóa bằng `flock`; double-click không đóng thanh hoặc khởi động lại timer, timer cũ không tác động tới lần mở mới hay bar vừa restart.
 
 Thanh hé lộ ngang từ tâm trong 240 ms và thu về tâm trong 180 ms, với chuyển động chậm dần. Chữ/icon giữ nguyên tỷ lệ, các module giữ nguyên vị trí. Timer 8 giây bắt đầu khi mở hoàn toàn. Helper `scripts/reveal.py` dùng Python hệ thống, `libx11`, `libxext`, `xdotool` và X11 Shape; nếu không dùng được, script hiện/ẩn tức thời. Picom loại Polybar khỏi zoom/fade để hiệu ứng không chồng nhau. Thời lượng nằm ở `OPEN_SECONDS`/`CLOSE_SECONDS` trong helper. Để tắt hiệu ứng, đặt `export POLYBAR_ANIMATION=0` trong môi trường phiên trước khi chạy `peek.sh`; thử một lần bằng `POLYBAR_ANIMATION=0 ~/.config/polybar/peek.sh`.
 
-Trạng thái và log nằm trong `$XDG_RUNTIME_DIR/polybar-island/`; nếu thiếu biến này, dùng `/tmp/polybar-island-$UID/` riêng với quyền `0700`. `bar.pid` lưu PID cùng thời điểm khởi tạo tiến trình để tránh dùng nhầm PID cũ. Log `polybar.log` xoay vòng khoảng 64 KiB và giữ một bản `.1`. Phụ thuộc runtime: Bash, `flock` (util-linux), `timeout` (coreutils), `polybar-msg`; `xdotool` giúp nâng bar lên trên cửa sổ khác.
+Trạng thái và log nằm trong `$XDG_RUNTIME_DIR/polybar-island/`; nếu thiếu biến này, dùng `/tmp/polybar-island-$UID/` riêng với quyền `0700`. `state` lưu `hidden`, `dot` hoặc `expanded`; `visible` chỉ chứa token timer lúc mở rộng. `bar.pid` và `dot.pid` lưu PID cùng thời điểm khởi tạo tiến trình để tránh dùng nhầm PID cũ. Log `polybar.log` xoay vòng khoảng 64 KiB và giữ một bản `.1`. Phụ thuộc runtime: Bash, `flock` (util-linux), `timeout` (coreutils), `polybar-msg`; `xdotool` giúp nâng bar lên trên cửa sổ khác.
 
 ### `~/.config/polybar/scripts/gpu.sh`
 
@@ -538,7 +538,7 @@ pgrep -a -x picom
 pgrep -a -x dunst
 ```
 
-Polybar chạy nhưng chưa hiện là bình thường: nhấn **Super + B** để peek trong 8 giây. Nếu thiếu wallpaper, khôi phục ảnh trước khi gọi script chuyển nền. Nếu thiếu ảnh Rofi, kiểm tra file và đường dẫn tuyệt đối trong theme.
+Polybar chạy nhưng chưa hiện là bình thường: nhấn **Ctrl + B** để gọi chấm, click chấm để mở thanh trong 8 giây rồi thu về chấm. Nếu thiếu wallpaper, khôi phục ảnh trước khi gọi script chuyển nền. Nếu thiếu ảnh Rofi, kiểm tra file và đường dẫn tuyệt đối trong theme.
 
 ---
 
