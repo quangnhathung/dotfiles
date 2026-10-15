@@ -1,5 +1,6 @@
 """Exercise the real shell lifecycle with a small socket-based Polybar double."""
 import os
+import importlib.util
 from pathlib import Path
 import shutil
 import signal
@@ -7,9 +8,70 @@ import subprocess
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = ROOT / 'polybar/.config/polybar'
+spec = importlib.util.spec_from_file_location('polybar_reveal', CONFIG / 'scripts/reveal.py')
+reveal = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(reveal)
+
+
+class RevealTests(unittest.TestCase):
+    def test_mask_is_centered_monotonic_and_bounded(self):
+        for width in (1, 45, 1498, 1499):
+            previous = -1
+            for frame in range(61):
+                x, y, visible, height = reveal.reveal_rectangle(width, 44, frame / 60)
+                self.assertLessEqual(abs(x - (width - x - visible)), 1)
+                self.assertGreaterEqual(visible, previous)
+                self.assertLessEqual(x + visible, width)
+                self.assertEqual((y, height), (0, 44))
+                previous = visible
+            self.assertEqual(reveal.reveal_rectangle(width, 44, 1), (0, 0, width, 44))
+
+    def test_frames_reach_both_endpoints_without_real_sleep(self):
+        for opening in (True, False):
+            now = [0.0]
+            frames = []
+            def sleep(delay):
+                now[0] += max(delay, .00001)
+            reveal.animate_frames(.240, opening, frames.append, lambda: now[0], sleep)
+            self.assertEqual(frames[0], 0 if opening else 1)
+            self.assertEqual(frames[-1], 1 if opening else 0)
+            ordered = frames if opening else list(reversed(frames))
+            self.assertEqual(ordered, sorted(ordered))
+            self.assertLessEqual(now[0], .260)
+
+    def test_show_masks_before_mapping_and_hide_unmaps_before_restore(self):
+        for action in ('show', 'hide'):
+            events = []
+            window = mock.Mock()
+            window.apply.side_effect = lambda value: events.append(('mask', value))
+            window.close.side_effect = lambda: events.append(('restore',))
+            def frames(duration, opening, apply):
+                apply(1 if opening else 0)
+            with mock.patch.object(reveal.sys, 'argv', ['reveal.py', action, '123']), \
+                 mock.patch.object(reveal.signal, 'signal'), \
+                 mock.patch.object(reveal, 'ShapeWindow', return_value=window), \
+                 mock.patch.object(reveal, 'animate_frames', side_effect=frames), \
+                 mock.patch.object(reveal, 'ipc', side_effect=lambda p, a: events.append(('ipc', a))):
+                self.assertEqual(reveal.main(), 0)
+            if action == 'show':
+                self.assertEqual(events, [('mask', 0), ('ipc', 'show'), ('mask', 1), ('restore',)])
+            else:
+                self.assertEqual(events, [('mask', 0), ('ipc', 'hide'), ('restore',)])
+
+    def test_interruption_restores_original_shape(self):
+        window = mock.Mock()
+        with mock.patch.object(reveal.sys, 'argv', ['reveal.py', 'show', '123']), \
+             mock.patch.object(reveal.signal, 'signal'), \
+             mock.patch.object(reveal, 'ShapeWindow', return_value=window), \
+             mock.patch.object(reveal, 'ipc'), \
+             mock.patch.object(reveal, 'animate_frames', side_effect=reveal.AnimationError('interrupted')), \
+             mock.patch.object(reveal.sys, 'stderr'):
+            self.assertEqual(reveal.main(), 1)
+        window.close.assert_called_once()
 
 BAR = r'''#!/usr/bin/env python3
 import os, signal, socket, time
@@ -58,7 +120,7 @@ class PolybarLifecycleTests(unittest.TestCase):
         self.runtime.mkdir(mode=0o700)
         self.state = self.runtime / 'polybar-island'
         self.env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ['PATH'],
-                        XDG_RUNTIME_DIR=str(self.runtime), TEST_STATE=str(self.base))
+                        XDG_RUNTIME_DIR=str(self.runtime), TEST_STATE=str(self.base), DISPLAY='')
         for name, text in [('polybar', BAR), ('polybar-msg', MSG),
                            ('xdotool', '#!/bin/sh\nexit 0\n')]:
             p = self.bin / name
@@ -97,6 +159,14 @@ class PolybarLifecycleTests(unittest.TestCase):
         self.assertEqual(self.events()[-1][1], 'hide')
         self.assertFalse((self.state / 'visible').exists())
         self.assertEqual((self.base / 'pids').read_text().count('\n'), 1)
+
+    def test_failed_animation_falls_back_to_ipc_for_both_directions(self):
+        (self.config / 'scripts/reveal.py').write_text('raise SystemExit(1)\n')
+        self.ok('peek.sh', DISPLAY=':test')
+        self.ok('peek.sh', DISPLAY=':test')
+        self.assertEqual([e[1] for e in self.events()], ['hide', 'show', 'hide'])
+        self.assertFalse((self.state / 'visible').exists())
+        self.assertIn('Reveal unavailable', (self.state / 'polybar.log').read_text())
 
     def test_startup_exit_and_missing_ipc_are_bounded(self):
         for flags in [{'TEST_EXIT': '1'}, {'TEST_NO_IPC': '1'}]:
