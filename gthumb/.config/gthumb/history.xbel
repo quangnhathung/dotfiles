@@ -3,11 +3,41 @@
       xmlns:bookmark="http://www.freedesktop.org/standards/desktop-bookmarks"
       xmlns:mime="http://www.freedesktop.org/standards/shared-mime-info"
 >
-  <bookmark href="file:///home/quangnhathung/images/Screenshots" added="2026-07-22T15:14:03.599373Z" modified="2026-07-22T15:14:03.599378Z" visited="2026-07-22T15:14:03.599374Z">
+  <bookmark href="file:///home/quangnhathung/HungQuang_WorkSpace/Edumy/AIModule" added="2026-10-12T12:44:57.411110Z" modified="2026-10-12T12:44:57.411117Z" visited="2026-10-12T12:44:57.411112Z">
     <info>
       <metadata owner="http://freedesktop.org">
         <bookmark:applications>
-          <bookmark:application name="gThumb" exec="&apos;org.gnome.gThumb %u&apos;" modified="2026-07-22T15:14:03.599376Z" count="1"/>
+          <bookmark:application name="gThumb" exec="&apos;org.gnome.gThumb %u&apos;" modified="2026-10-12T12:44:57.411114Z" count="1"/>
+        </bookmark:applications>
+        <bookmark:private/>
+      </metadata>
+    </info>
+  </bookmark>
+  <bookmark href="file:///home/quangnhathung/Downloads" added="2026-10-12T12:44:57.411120Z" modified="2026-10-12T12:44:57.411126Z" visited="2026-10-12T12:44:57.411120Z">
+    <info>
+      <metadata owner="http://freedesktop.org">
+        <bookmark:applications>
+          <bookmark:application name="gThumb" exec="&apos;org.gnome.gThumb %u&apos;" modified="2026-10-12T12:44:57.411121Z" count="1"/>
+        </bookmark:applications>
+        <bookmark:private/>
+      </metadata>
+    </info>
+  </bookmark>
+  <bookmark href="file:///home/quangnhathung/images/Screenshots" added="2026-10-12T12:44:57.411128Z" modified="2026-10-12T12:44:57.411134Z" visited="2026-10-12T12:44:57.411129Z">
+    <info>
+      <metadata owner="http://freedesktop.org">
+        <bookmark:applications>
+          <bookmark:application name="gThumb" exec="&apos;org.gnome.gThumb %u&apos;" modified="2026-10-12T12:44:57.411130Z" count="1"/>
+        </bookmark:applications>
+        <bookmark:private/>
+      </metadata>
+    </info>
+  </bookmark>
+  <bookmark href="file:///home/quangnhathung/images/Wallpapers" added="2026-10-12T12:44:57.411139Z" modified="2026-10-12T12:44:57.411143Z" visited="2026-10-12T12:44:57.411139Z">
+    <info>
+      <metadata owner="http://freedesktop.org">
+        <bookmark:applications>
+          <bookmark:application name="gThumb" exec="&apos;org.gnome.gThumb %u&apos;" modified="2026-10-12T12:44:57.411141Z" count="1"/>
         </bookmark:applications>
         <bookmark:private/>
       </metadata>

@@ -179,3 +179,12 @@ super + p
 # Clipboard manager (Greenclip via Rofi)
 super + v
     rofi -modi "clipboard:greenclip print" -show clipboard -run-command '{cmd}' -theme ~/.config/rofi/greenclip.rasi && sleep 0.2 && xdotool key Shift+Insert
+
+shift + Print
+    ~/flameshot-13.3.AppImage full -c -p ~/images/Screenshots
+
+ctrl + Print
+    ~/flameshot-13.3.AppImage gui
+
+ctrl + shift + Print
+    ~/flameshot-13.3.AppImage full -c

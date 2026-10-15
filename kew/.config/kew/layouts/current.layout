@@ -1,4 +1,4 @@
-version=10
+version=14
 
 [footer_pane]
 
@@ -68,7 +68,7 @@ width=auto
 
 row
 height=fixed:2
-col=indent
+col=indent_normal
 
 pane
 layout=footer_pane
@@ -121,7 +121,7 @@ width=auto
 
 row
 height=fixed:2
-col=indent
+col=indent_normal
 
 pane
 layout=footer_pane
@@ -148,7 +148,7 @@ width=auto
 
 row
 height=fixed:2
-col=indent
+col=indent_normal
 
 pane
 layout=footer_pane
@@ -240,7 +240,7 @@ width=auto
 
 row
 height=fixed:2
-col=indent
+col=indent_normal
 
 pane
 layout=footer_pane
@@ -273,6 +273,7 @@ col=0
 
 pane
 component=help
+dirty=help
 width=auto
 offsetX=2
 
@@ -289,11 +290,12 @@ width=indent_wide
 
 pane
 layout=help_pane
+dirty=help
 width=auto
 
 row
 height=fixed:2
-col=indent
+col=indent_normal
 
 pane
 layout=footer_pane

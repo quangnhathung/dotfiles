@@ -22,6 +22,7 @@ picom --config ~/.config/picom/picom.conf &
 pgrep -x dunst > /dev/null || dunst &
 ~/flameshot-13.3.AppImage &
 greenclip daemon &
+pgrep -x fcitx5 > /dev/null || fcitx5 -d &
 
 # =========================================================
 # 2. WORKSPACE & MONITORS - Cấu hình không gian làm việc
@@ -53,6 +54,7 @@ bspc config borderless_monocle   true
 bspc config gapless_monocle      true
 bspc config focus_follows_pointer true   # Chuột chỉ vào đâu, tự động focus vào đó (rất tiện khi code)
 bspc config pointer_modifier     mod4    # Giữ phím Super (Mod4) + chuột trái để kéo cửa sổ đang float
+bspc config single_monocle 	 true
 
 # =========================================================
 # 5. WINDOW RULES - Quy tắc riêng cho ứng dụng
@@ -71,3 +73,4 @@ bspc rule -a obsidian state=floating rectangle=1200x800+360+150
 bspc rule -a Pavucontrol state=floating center=true  # Trình quản lý âm lượng luôn nổi ở giữa
 #bspc rule -a Polybar manage=off border=off state=floating LAYER=above
 bspc config automatic_scheme alternate
+
