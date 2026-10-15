@@ -93,6 +93,17 @@ polybar_ipc() {
     timeout 1s polybar-msg -p "$BAR_PID" cmd "$1" >/dev/null 2>&1
 }
 
+polybar_transition() {
+    local action=$1 error
+    if [[ ${POLYBAR_ANIMATION:-1} != 0 && -n ${DISPLAY:-} && -x /usr/bin/python ]]; then
+        if error=$(timeout -k 1s 3s /usr/bin/python "$POLYBAR_CONFIG_DIR/scripts/reveal.py" "$action" "$BAR_PID" 2>&1); then
+            return 0
+        fi
+        polybar_log "Reveal unavailable, using instant $action: $error"
+    fi
+    polybar_ipc "$action"
+}
+
 polybar_raise() {
     local wid
     command -v xdotool >/dev/null 2>&1 || return 0
@@ -151,11 +162,11 @@ polybar_peek_locked() {
     local token
     if ! polybar_find_bar; then polybar_start_locked || return 1; fi
     if [[ -f "$POLYBAR_RUNTIME/visible" ]]; then
-        polybar_ipc hide || { polybar_error 'Cannot hide bar'; return 1; }
+        polybar_transition hide || { polybar_error 'Cannot hide bar'; return 1; }
         rm -f -- "$POLYBAR_RUNTIME/visible"
         return 0
     fi
-    polybar_ipc show || { polybar_error 'Cannot show bar'; return 1; }
+    polybar_transition show || { polybar_error 'Cannot show bar'; return 1; }
     polybar_raise
     token="$BAR_PID:$BAR_START:$BASHPID:$RANDOM"
     printf '%s\n' "$token" > "$POLYBAR_RUNTIME/visible"
@@ -168,7 +179,7 @@ polybar_peek_locked() {
         [[ -f "$POLYBAR_RUNTIME/visible" && $(<"$POLYBAR_RUNTIME/visible") == "$token" ]] || exit 0
         polybar_read_bar || { rm -f -- "$POLYBAR_RUNTIME/visible"; exit 0; }
         [[ "$token" == "$BAR_PID:$BAR_START:"* ]] || exit 0
-        polybar_ipc hide || { polybar_error 'Auto-hide failed'; exit 1; }
+        polybar_transition hide || { polybar_error 'Auto-hide failed'; exit 1; }
         rm -f -- "$POLYBAR_RUNTIME/visible"
     ) >/dev/null 2>&1 < /dev/null &
 }
