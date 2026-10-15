@@ -202,14 +202,14 @@ class X11:
             raise RuntimeError('Không kết nối được X11; chạy trong phiên bspwm/X11.')
         self.keyboard_grabbed = self.pointer_grabbed = False
         self.cursor = self.lib.XCreateFontCursor(self.display, 68)  # XC_left_ptr
-        self.g = self.lib.XKeysymToKeycode(self.display, ord('g'))
-        self.supers = [self.lib.XKeysymToKeycode(self.display, k) for k in (0xffeb, 0xffec)]
+        self.trigger = self.lib.XKeysymToKeycode(self.display, 0xff09)  # Tab
+        self.modifiers = [self.lib.XKeysymToKeycode(self.display, k) for k in (0xffe9, 0xffea)]  # Alt L/R
 
     def held(self):
         bits = (C.c_ubyte * 32)()
         self.lib.XQueryKeymap(self.display, bits)
         down = lambda k: bool(k and bits[k // 8] & (1 << (k % 8)))
-        return down(self.g), any(down(k) for k in self.supers)
+        return down(self.trigger), any(down(k) for k in self.modifiers)
 
     def pointer(self):
         root, child = C.c_ulong(), C.c_ulong()
@@ -432,14 +432,14 @@ def run(args, x, items, handoff=None):
         cr.arc(cx, cy, inner - 5, 0, math.tau)
         cr.set_source_rgba(0.067, 0.067, 0.106, 0.98)
         cr.fill()
-        text(cr, 'SUPER + G', cx, cy - 12, 12, (0.537, 0.706, 0.98, 1), bold=True)
+        text(cr, 'ALT + TAB', cx, cy - 12, 12, (0.537, 0.706, 0.98, 1), bold=True)
         text(cr, f'{len(items)} cửa sổ' if items else 'Không có cửa sổ', cx, cy + 10, 12, (0.80, 0.84, 0.96, 1))
         text(cr, f'{page + 1} / {pages}', cx, cy + 32, 10, (0.65, 0.68, 0.78, 1))
         text(cr, items[selection].title if selection is not None else 'Chọn cửa sổ',
              cx, cy + radius + 27, 13, (0.80, 0.84, 0.96, 1), max_width=min(width - 48, 900), lines=2)
-        text(cr, 'Giữ Super + G · Thả để chuyển' if args.hold else 'Enter / Click để chuyển',
+        text(cr, 'Giữ Alt + Tab · Thả để chuyển' if args.hold else 'Enter / Click để chuyển',
              cx, cy + radius + 64, 12, (0.80, 0.84, 0.96, 1))
-        text(cr, '1–9, 0 / Tab / ← → chọn · Cuộn / PgUp PgDn đổi trang · Esc hủy',
+        text(cr, ('1–9, 0 / ← → chọn' if args.hold else '1–9, 0 / Tab / ← → chọn') + ' · Cuộn / PgUp PgDn đổi trang · Esc hủy',
              cx, cy + radius + 87, 10, (0.65, 0.68, 0.78, 1), max_width=width - 32)
 
     area.set_draw_func(draw)
@@ -492,7 +492,7 @@ def run(args, x, items, handoff=None):
         if handoff is not None:
             # sxhkd's synchronous replay binding waits until focus is safely on
             # this mapped overlay. Its replay then releases the passive grab,
-            # without leaking Super+G to the previously focused application.
+            # without leaking Alt+Tab to the previously focused application.
             x.lib.XSetInputFocus(x.display, xid, 1, 0)
             x.lib.XSync(x.display, False)
             os.write(handoff, b'1')
@@ -548,6 +548,9 @@ def run(args, x, items, handoff=None):
                     turn_page(-1 if ev.key.keycode == 4 else 1)
             elif ev.type == 2:
                 sym = x.lib.XLookupKeysym(C.byref(ev.key), 0)
+                # Tab is the held trigger now; its autorepeat must not cycle windows.
+                if args.hold and ev.key.keycode == x.trigger:
+                    continue
                 if sym in key_down:
                     continue
                 key_down.add(sym)
@@ -599,7 +602,7 @@ def run(args, x, items, handoff=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--hold', action='store_true', help='Commit when G or Super is released; for sxhkd')
+    parser.add_argument('--hold', action='store_true', help='Commit when Tab or Alt is released; for sxhkd')
     parser.add_argument('--dry-run', action='store_true', help='Print selection without launching anything')
     parser.add_argument('--check', action='store_true', help='Check runtime dependencies without opening a window')
     parser.add_argument('--sxhkd', action='store_true', help='Focus-safe handoff for a synchronous replay sxhkd binding')

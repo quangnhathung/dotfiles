@@ -327,19 +327,20 @@ Hệ thống sử dụng bảng màu **Catppuccin Mocha** chính, phối một p
 
 ### Radial window switcher (GTK4 / X11)
 
-Giữ **Super + G** để xem các cửa sổ đang mở trên **mọi workspace**, giữa màn
+Giữ **Alt + Tab** để xem các cửa sổ đang mở trên **mọi workspace**, giữa màn
 hình đang focus. Mỗi cửa sổ có một mục riêng với icon ứng dụng, tiêu đề và
 workspace; rê chuột để xem hiệu ứng nâng nổi và tiêu đề đầy đủ bên dưới vòng.
 
 Danh sách xếp theo lần dùng gần nhất, cửa sổ hiện tại ở cuối. Menu chọn sẵn
-cửa sổ dùng trước đó: nhấn rồi thả **G hoặc Super** để chuyển nhanh như Alt+Tab.
+cửa sổ dùng trước đó: nhấn rồi thả **Tab hoặc Alt** để chuyển nhanh.
 Con trỏ giữ nguyên vị trí và chỉ ghi đè lựa chọn sau khi bạn rê chuột. Rê vào
 tâm/vùng ngoài vòng để bỏ chọn; **Escape** hoặc chuột phải hủy và trả focus.
 
 Số cung phụ thuộc số cửa sổ: tối đa **10 mục/trang**. **Cuộn chuột** hoặc
-**PageUp/PageDown** đổi trang; **Tab / Shift+Tab / trái / phải** duyệt liên tục
-qua các trang. Phím **1–9, 0** chọn mục 1–10 trên trang hiện tại; **Enter**
-hoặc nhấp trái xác nhận. Menu đợi nhả tổ hợp Super+G trước khi chuyển focus.
+**PageUp/PageDown** đổi trang; **trái / phải** duyệt liên tục qua các trang.
+Khi mở bằng lệnh, có thể dùng thêm **Tab / Shift+Tab** để duyệt. Phím **1–9, 0**
+chọn mục 1–10 trên trang hiện tại; **Enter** hoặc nhấp trái xác nhận.
+Menu đợi nhả tổ hợp Alt+Tab trước khi chuyển focus.
 
 Chọn cửa sổ trên workspace khác sẽ tự chuyển tới đó; cửa sổ ẩn được hiện lại.
 Danh sách chụp lại mỗi lần mở và không đổi vị trí trong lúc chọn. Nếu cửa sổ
@@ -359,7 +360,7 @@ radial-menu                  # mở bằng lệnh, Enter/click xác nhận
 PYTHONDONTWRITEBYTECODE=1 /usr/bin/python -m unittest discover -s tests -v
 ```
 
-Binding `super + ~g` dùng lệnh đồng bộ (`;`) với `--hold --sxhkd` để chuyển
+Binding `alt + ~Tab` dùng lệnh đồng bộ (`;`) với `--hold --sxhkd` để chuyển
 focus sang overlay trước khi sxhkd nhường keyboard grab. Giữ nguyên hai ký hiệu
 này để chế độ giữ phím hoạt động và tránh truyền tổ hợp vào ứng dụng phía dưới.
 
@@ -374,7 +375,8 @@ lỗi được ghi ra stderr, thông báo qua Dunst và lưu trong
 |------|-----------|
 | `Super + Enter` | Mở terminal (Alacritty) |
 | `Super + Space` | Rofi app launcher |
-| `Alt + Tab` | Chuyển đổi cửa sổ (Rofi) |
+| `Alt + Tab` | Radial window switcher |
+| `Super + G` | Chuyển đổi cửa sổ (Rofi) |
 | `Super + q` | Đóng cửa sổ |
 | `Super + Shift + q` | Kill cửa sổ |
 | `Super + f` | Fullscreen |

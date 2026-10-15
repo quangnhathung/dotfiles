@@ -7,8 +7,8 @@ super + Return
 	alacritty
 
 # Focus-safe synchronous replay: the launcher returns once its overlay owns focus.
-# Keep both ~ and ; so sxhkd can hand off its active keyboard grab while G is held.
-super + ~g
+# Keep both ~ and ; so sxhkd can hand off its active keyboard grab while Tab is held.
+alt + ~Tab
     ;~/.local/bin/radial-menu --hold --sxhkd
 
 # program launcher
@@ -167,7 +167,7 @@ XF86AudioMicMute
 	wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle
 
 # navigate
-alt + Tab
+super + g
     rofi -show window -theme ~/.config/rofi/config.rasi
 
 super + Print
