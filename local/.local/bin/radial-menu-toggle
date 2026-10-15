@@ -1,0 +1,63 @@
+#!/usr/bin/python
+"""Small IPC client: keep the hotkey path free of GTK and renderer imports."""
+import os
+from pathlib import Path
+import socket
+import sys
+import time
+
+
+def main():
+    runtime = Path(os.environ.get('XDG_RUNTIME_DIR', f'/tmp/radial-menu-{os.getuid()}'))
+    address = str(runtime / 'radial-menu.sock')
+    args = sys.argv[1:]
+    command = b'P' if '--start' in args or '--status' in args else b'Q' if '--stop' in args else b'S' if '--sxhkd' in args else b'T'
+    deadline = time.monotonic() + 5
+    spawned = False
+    while True:
+        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        client.settimeout(3)
+        try:
+            client.connect(address)
+        except (FileNotFoundError, ConnectionRefusedError):
+            client.close()
+            if '--stop' in args:
+                return 0
+            if '--status' in args:
+                print('Radial menu daemon is not running', file=sys.stderr)
+                return 1
+            if not spawned:
+                import subprocess
+                runtime.mkdir(mode=0o700, exist_ok=True)
+                with (runtime / 'radial-menu-daemon.stderr.log').open('a') as errors:
+                    subprocess.Popen(['/usr/bin/python', str(Path(__file__).resolve().with_name('radial-menu')), '--daemon'],
+                                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=errors, start_new_session=True)
+                spawned = True
+            if time.monotonic() > deadline:
+                raise RuntimeError('Daemon did not become ready; check radial-menu-daemon.stderr.log')
+            time.sleep(0.02)
+            continue
+        try:
+            client.sendall(command)
+            response = client.recv(64).strip()
+        finally:
+            client.close()
+        if response not in (b'READY', b'OK'):
+            raise RuntimeError('Daemon response: ' + response.decode(errors='replace'))
+        if '--status' in args:
+            print('Radial menu daemon is ready')
+        if '--stop' in args:
+            deadline = time.monotonic() + 3
+            while Path(address).exists() and time.monotonic() < deadline:
+                time.sleep(0.01)
+            if Path(address).exists():
+                raise RuntimeError('Daemon has not stopped yet')
+        return 0
+
+
+if __name__ == '__main__':
+    try:
+        sys.exit(main())
+    except (OSError, RuntimeError) as exc:
+        print(f'radial-menu-toggle: {exc}', file=sys.stderr)
+        sys.exit(1)

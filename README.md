@@ -358,17 +358,28 @@ pkill -USR1 -x picom         # nạp quy tắc riêng để overlay không zoom/
 radial-menu --check          # kiểm tra thư viện và công cụ chuyển cửa sổ
 radial-menu --dry-run        # in window ID + tiêu đề, không chuyển cửa sổ
 radial-menu                  # mở bằng lệnh, Enter/click xác nhận
+radial-menu-toggle --status   # kiểm tra tiến trình nền
+radial-menu-toggle --start    # nạp trước GTK/font/icon, không hiện menu
+radial-menu-toggle --stop     # dừng tiến trình nền
 PYTHONDONTWRITEBYTECODE=1 /usr/bin/python -m unittest discover -s tests -v
 ```
 
-Binding `alt + ~Tab` dùng lệnh đồng bộ (`;`) với `--sxhkd` để chuyển
-focus sang overlay trước khi sxhkd nhường keyboard grab. Giữ nguyên hai ký hiệu
+Menu chạy nền và được nạp sẵn từ `bspwmrc`. GTK, cửa sổ X11, icon và font được
+tái sử dụng; danh sách/tiêu đề cửa sổ vẫn đọc mới mỗi lần mở. Khi ẩn, tiến trình
+chờ trên Unix socket, không giữ input grab và không chạy vòng lặp polling.
+Nếu tiến trình nền chưa chạy hoặc đã thoát, client tự khởi động lại; lần đó
+cần thêm thời gian khởi tạo. Cache icon tự làm mới khi theme/ứng dụng thay đổi.
+
+Binding `alt + ~Tab` gọi client nhẹ `radial-menu-toggle --sxhkd` bằng lệnh
+đồng bộ (`;`) để chuyển focus sang overlay trước khi sxhkd nhường keyboard grab.
+Giữ nguyên hai ký hiệu
 này để chuyển giao input an toàn và tránh truyền tổ hợp vào ứng dụng phía dưới.
 
 Chỉ một overlay chạy cùng lúc. Menu tự trả input grab khi đóng hoặc gặp lỗi;
 lỗi được ghi ra stderr, thông báo qua Dunst và lưu trong
-`$XDG_RUNTIME_DIR/radial-menu.log` (xoay vòng 64 KiB). Nếu cần đóng từ terminal:
-`pkill -TERM -f '^/usr/bin/python .*[/]radial-menu( --sxhkd)?$'`.
+`$XDG_RUNTIME_DIR/radial-menu.log` (xoay vòng 64 KiB).
+`radial-menu-toggle` bật/tắt menu; `radial-menu-toggle --stop` dừng cả tiến trình
+nền. Lỗi khởi động nền nằm trong `$XDG_RUNTIME_DIR/radial-menu-daemon.stderr.log`.
 
 ### Di chuyển cửa sổ (bspwm)
 

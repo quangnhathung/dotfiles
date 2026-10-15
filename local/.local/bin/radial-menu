@@ -3,6 +3,7 @@
 import argparse
 import ast
 import ctypes as C
+from collections import OrderedDict
 from dataclasses import dataclass
 import fcntl
 import json
@@ -13,6 +14,7 @@ import os
 from pathlib import Path
 import signal
 import select
+import socket
 import subprocess
 import sys
 import time
@@ -219,6 +221,12 @@ class X11:
                               C.byref(wx), C.byref(wy), C.byref(mask))
         return rx.value, ry.value
 
+    def discard_events(self):
+        # The resident connection can retain key releases from the previous close.
+        while self.lib.XPending(self.display):
+            event = Event()
+            self.lib.XNextEvent(self.display, C.byref(event))
+
     def release(self):
         if self.keyboard_grabbed:
             self.lib.XUngrabKeyboard(self.display, 0)
@@ -233,7 +241,63 @@ class X11:
         self.lib.XCloseDisplay(self.display)
 
 
-def run(args, x, items, handoff=None):
+def prepare_runtime(x):
+    """Warm GTK, native window, fonts and app metadata once per daemon."""
+    import cairo
+    import gi
+    gi.require_version('Gtk', '4.0')
+    gi.require_version('GdkX11', '4.0')
+    gi.require_version('GioUnix', '2.0')
+    gi.require_version('GdkPixbuf', '2.0')
+    from gi.repository import Gtk, Gdk, Gio, GioUnix, Pango, PangoCairo
+    Gtk.init()
+    display = Gdk.Display.get_default()
+    if display is None or not display.__class__.__name__.startswith('X11'):
+        raise RuntimeError('Radial Menu yêu cầu backend GTK X11.')
+    css = Gtk.CssProvider()
+    css.load_from_data(b'window { background-color: transparent; box-shadow: none; }')
+    Gtk.StyleContext.add_provider_for_display(display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    window = Gtk.Window(title='Radial Menu')
+    window.set_decorated(False)
+    window.set_resizable(False)
+    window.set_cursor_from_name('default')
+    geometry = display.get_monitors().get_item(0).get_geometry()
+    window.set_default_size(geometry.width, geometry.height)
+    area = Gtk.DrawingArea()
+    window.set_child(area)
+    window.realize()
+    display.sync()
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore', DeprecationWarning)
+        xid = window.get_surface().get_xid()
+    attrs = Attributes()
+    attrs.override_redirect = True
+    x.lib.XChangeWindowAttributes(x.display, xid, 1 << 9, C.byref(attrs))
+    hint = ClassHint(b'radial-menu', b'RadialMenu')
+    x.lib.XSetClassHint(x.display, xid, C.byref(hint))
+    x.lib.XSync(x.display, False)
+    cache = {'window': window, 'area': area, 'theme': Gtk.IconTheme.get_for_display(display),
+             'app_icons': None, 'icons': {}, 'layouts': OrderedDict()}
+
+    def invalidate(*_):
+        cache['app_icons'] = None
+        cache['icons'].clear()
+
+    cache['theme'].connect('changed', invalidate)
+    cache['app_monitor'] = Gio.AppInfoMonitor.get()
+    cache['app_monitor'].connect('changed', invalidate)
+    surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, 480, 160)
+    cr = cairo.Context(surface)
+    for font in ('Adwaita Sans 12', 'Adwaita Sans Bold 12', 'Symbols Nerd Font 26'):
+        layout = PangoCairo.create_layout(cr)
+        layout.set_font_description(Pango.FontDescription(font))
+        layout.set_text('Chuyển cửa sổ · ALT + TAB · 0123456789 \uf2d0', -1)
+        PangoCairo.show_layout(cr, layout)
+    return cache
+
+
+def run(args, x, items, handoff=None, cache=None, control=None, warmup=False):
     import cairo
     import io
     import gi
@@ -272,6 +336,7 @@ def run(args, x, items, handoff=None):
     closing = False
     ready = False
     grabbed_at = None
+    x.discard_events()
     # Grabbing/mapping can synthesize a stationary MotionNotify. Ignore it so it
     # cannot select an initial sector or overwrite a keyboard selection.
     last_pointer = x.pointer()
@@ -279,30 +344,34 @@ def run(args, x, items, handoff=None):
     # Ignore the opening chord and its autorepeat until both keys are released.
     toggle_armed = not args.sxhkd
     loop = GLib.MainLoop()
-    window = Gtk.Window(title='Radial Menu')
-    window.set_decorated(False)
-    window.set_resizable(False)
+    if cache is None:
+        cache = prepare_runtime(x)
+        own_window = True
+    else:
+        own_window = False
+    window = cache['window']
+    area = cache['area']
+    window.set_opacity(1)
     window.set_default_size(width, height)
-    window.set_cursor_from_name('default')
-    area = Gtk.DrawingArea()
-    window.set_child(area)
-    css = Gtk.CssProvider()
-    css.load_from_data(b'window { background-color: transparent; box-shadow: none; }')
-    Gtk.StyleContext.add_provider_for_display(display, css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-
-    theme = Gtk.IconTheme.get_for_display(display)
-    applications = Gio.AppInfo.get_all()
-    app_icons = {}
-    for app in applications:
-        if not isinstance(app, GioUnix.DesktopAppInfo):
-            continue
-        for key in (app.get_startup_wm_class(), app.get_id().removesuffix('.desktop'), app.get_executable()):
-            if key and app.get_icon():
-                app_icons.setdefault(key.casefold(), app.get_icon())
+    theme = cache['theme']
+    if cache['app_icons'] is None:
+        app_icons = {}
+        for app in Gio.AppInfo.get_all():
+            if not isinstance(app, GioUnix.DesktopAppInfo):
+                continue
+            for key in (app.get_startup_wm_class(), (app.get_id() or '').removesuffix('.desktop'), app.get_executable()):
+                if key and app.get_icon():
+                    app_icons.setdefault(key.casefold(), app.get_icon())
+        cache['app_icons'] = app_icons
+    app_icons = cache['app_icons']
     icons = {}
     for item in items:
         key = item.app.casefold()
         if key in icons:
+            continue
+        cache_key = (key, item.instance.casefold(), scale)
+        if cache_key in cache['icons']:
+            icons[key] = cache['icons'][cache_key]
             continue
         gicon = app_icons.get(key) or app_icons.get(item.instance.casefold()) or Gio.ThemedIcon.new(key if theme.has_icon(key) else 'application-x-executable')
         paintable = theme.lookup_by_gicon(gicon, 32, scale, Gtk.TextDirection.NONE, Gtk.IconLookupFlags.PRELOAD)
@@ -312,6 +381,7 @@ def run(args, x, items, handoff=None):
             icons[key] = cairo.ImageSurface.create_from_png(io.BytesIO(pixbuf.save_to_bufferv('png', [], [])[1])) if pixbuf else None
         except (GLib.Error, cairo.Error):
             icons[key] = None
+        cache['icons'][cache_key] = icons[key]
 
     def page_indices():
         return list(range(page * PAGE_SIZE, min((page + 1) * PAGE_SIZE, len(items))))
@@ -354,20 +424,30 @@ def run(args, x, items, handoff=None):
             choose(((page + step) % pages) * PAGE_SIZE)
 
     def text(cr, value, px, py, size, color, font='Adwaita Sans', bold=False, max_width=None, lines=1):
-        layout = PangoCairo.create_layout(cr)
-        desc = Pango.FontDescription()
-        desc.set_family(font)
-        desc.set_absolute_size(size * Pango.SCALE)
-        if bold:
-            desc.set_weight(Pango.Weight.BOLD)
-        layout.set_font_description(desc)
-        layout.set_text(value, -1)
-        if max_width:
-            layout.set_width(int(max_width * Pango.SCALE))
-            layout.set_ellipsize(Pango.EllipsizeMode.END)
-            layout.set_alignment(Pango.Alignment.CENTER)
-            layout.set_height(-lines)
-            layout.set_wrap(Pango.WrapMode.WORD_CHAR)
+        key = (value, size, color, font, bold, max_width, lines, scale)
+        layouts = cache['layouts']
+        layout = layouts.get(key)
+        if layout is None:
+            layout = PangoCairo.create_layout(cr)
+            desc = Pango.FontDescription()
+            desc.set_family(font)
+            desc.set_absolute_size(size * Pango.SCALE)
+            if bold:
+                desc.set_weight(Pango.Weight.BOLD)
+            layout.set_font_description(desc)
+            layout.set_text(value, -1)
+            if max_width:
+                layout.set_width(int(max_width * Pango.SCALE))
+                layout.set_ellipsize(Pango.EllipsizeMode.END)
+                layout.set_alignment(Pango.Alignment.CENTER)
+                layout.set_height(-lines)
+                layout.set_wrap(Pango.WrapMode.WORD_CHAR)
+            layouts[key] = layout
+            if len(layouts) > 256:
+                layouts.popitem(last=False)
+        else:
+            layouts.move_to_end(key)
+            PangoCairo.update_layout(cr, layout)
         tw, th = layout.get_pixel_size()
         cr.set_source_rgba(*color)
         cr.move_to(px - (max_width if max_width else tw) / 2, py - th / 2)
@@ -470,6 +550,9 @@ def run(args, x, items, handoff=None):
         if complete():
             GLib.timeout_add(8, complete)
 
+    if control is not None:
+        control['close'] = finish
+
     def realize(widget):
         nonlocal xid
         surface = widget.get_surface()
@@ -497,8 +580,11 @@ def run(args, x, items, handoff=None):
             # without leaking Alt+Tab to the previously focused application.
             x.lib.XSetInputFocus(x.display, xid, 1, 0)
             x.lib.XSync(x.display, False)
-            os.write(handoff, b'1')
-            os.close(handoff)
+            if callable(handoff):
+                handoff()
+            else:
+                os.write(handoff, b'1')
+                os.close(handoff)
         else:
             x.lib.XFlush(x.display)
         grabbed_at = time.monotonic()
@@ -589,11 +675,12 @@ def run(args, x, items, handoff=None):
         return True
 
     xid = 0
-    window.connect('realize', realize)
-    window.connect('map', mapped)
-    window.connect('close-request', lambda *_: (finish(), True)[1])
-    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        GLibUnix.signal_add(GLib.PRIORITY_DEFAULT, sig, lambda: (finish(), False)[1])
+    handlers = [window.connect('map', mapped),
+                window.connect('close-request', lambda *_: (finish(), True)[1])]
+    signals = []
+    if own_window:
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            signals.append(GLibUnix.signal_add(GLib.PRIORITY_DEFAULT, sig, lambda: (finish(), False)[1]))
     def safe_tick():
         try:
             return tick()
@@ -602,12 +689,174 @@ def run(args, x, items, handoff=None):
             finish()
             return False
 
-    GLib.timeout_add(8, safe_tick)
-    window.set_visible(True)
-    loop.run()
-    window.destroy()
-    display.sync()
+    timer = GLib.timeout_add(8, safe_tick)
+    try:
+        realize(window)
+        if warmup:
+            surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
+            draw(area, cairo.Context(surface), width, height)
+        else:
+            window.set_visible(True)
+            loop.run()
+    finally:
+        # Remove every per-opening callback before reusing the same native window.
+        if GLib.MainContext.default().find_source_by_id(timer):
+            GLib.source_remove(timer)
+        for source in signals:
+            if GLib.MainContext.default().find_source_by_id(source):
+                GLib.source_remove(source)
+        if animation_id is not None:
+            area.remove_tick_callback(animation_id)
+        x.release()
+        window.set_visible(False)
+        for handler in handlers:
+            window.disconnect(handler)
+        area.set_draw_func(lambda *_: None)
+        if own_window:
+            window.destroy()
+        if control is not None:
+            control.pop('close', None)
+        display.sync()
     return outcome, monitor_name
+
+
+def restore_focus(window_id):
+    if window_id:
+        result = subprocess.run(['bspc', 'node', hex(window_id), '-f'], capture_output=True)
+        if result.returncode == 0:
+            subprocess.run(['xdotool', 'windowfocus', hex(window_id)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def serve(runtime):
+    """Idle on a local socket; keep GTK and its native window alive between opens."""
+    from types import SimpleNamespace
+    with (runtime / 'radial-menu-daemon.lock').open('w') as daemon_lock:
+        try:
+            fcntl.flock(daemon_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        x = X11()
+        cache = None
+        server = None
+        socket_path = runtime / 'radial-menu.sock'
+        source = None
+        signal_sources = []
+        control = {}
+        active = False
+        try:
+            cache = prepare_runtime(x)
+            from gi.repository import GLib, GLibUnix
+            items, _ = snapshot_windows()
+            warm_args = SimpleNamespace(hold=False, dry_run=False, sxhkd=False)
+            run(warm_args, x, items, cache=cache, warmup=True)
+            loop = GLib.MainLoop()
+            if socket_path.exists():
+                socket_path.unlink()
+            server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            server.bind(str(socket_path))
+            os.chmod(socket_path, 0o600)
+            server.listen(8)
+            server.setblocking(False)
+
+            def reply(client, message):
+                try:
+                    client.sendall(message)
+                except OSError:
+                    pass
+                finally:
+                    client.close()
+
+            def stop():
+                if 'close' in control:
+                    control['close']()
+                loop.quit()
+                return False
+
+            def open_menu(client, command):
+                nonlocal active
+                with (runtime / 'radial-menu.lock').open('w') as overlay_lock:
+                    try:
+                        fcntl.flock(overlay_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    except BlockingIOError:
+                        reply(client, b'BUSY\n')
+                        active = False
+                        return False
+                    active = True
+                    previous = None
+                    started = time.perf_counter()
+                    try:
+                        items, previous = snapshot_windows()
+                        args = SimpleNamespace(hold=False, dry_run=False, sxhkd=command == b'S')
+
+                        def mapped_reply():
+                            reply(client, b'OK\n')
+
+                        handoff = mapped_reply if args.sxhkd else None
+                        if not args.sxhkd:
+                            reply(client, b'OK\n')
+                        logging.info('Daemon request: %d windows; snapshot %.1f ms',
+                                     len(items), (time.perf_counter() - started) * 1000)
+                        outcome, _monitor = run(args, x, items, handoff, cache, control)
+                        logging.info('Closed: %s', hex(items[outcome].id) if outcome is not None else 'cancel')
+                        switched = outcome is not None and focus_window(items[outcome].id)
+                        if not switched:
+                            restore_focus(previous)
+                    except Exception as exc:
+                        x.release()
+                        cache['window'].set_visible(False)
+                        restore_focus(previous)
+                        notify(str(exc))
+                        reply(client, b'ERROR\n')
+                    finally:
+                        client.close()
+                        active = False
+                return False
+
+            def request(*_):
+                nonlocal active
+                try:
+                    client, _address = server.accept()
+                except BlockingIOError:
+                    return True
+                client.settimeout(0.2)
+                try:
+                    command = client.recv(1)
+                    if command == b'P':
+                        reply(client, b'READY\n')
+                    elif command == b'Q':
+                        reply(client, b'OK\n')
+                        stop()
+                    elif command in (b'T', b'S'):
+                        if active:
+                            if 'close' in control:
+                                control['close']()
+                            reply(client, b'OK\n')
+                            return True
+                        active = True
+                        GLib.idle_add(open_menu, client, command)
+                    else:
+                        reply(client, b'ERROR\n')
+                except OSError:
+                    client.close()
+                return True
+
+            source = GLib.io_add_watch(server.fileno(), GLib.IO_IN, request)
+            for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+                signal_sources.append(GLibUnix.signal_add(GLib.PRIORITY_DEFAULT, sig, stop))
+            logging.info('Daemon ready pid=%d', os.getpid())
+            loop.run()
+        finally:
+            if cache is not None:
+                from gi.repository import GLib
+                for source_id in [source, *signal_sources]:
+                    if source_id and GLib.MainContext.default().find_source_by_id(source_id):
+                        GLib.source_remove(source_id)
+                cache['window'].destroy()
+            if server is not None:
+                server.close()
+                socket_path.unlink(missing_ok=True)
+            x.close()
 
 
 def main():
@@ -616,6 +865,7 @@ def main():
     parser.add_argument('--dry-run', action='store_true', help='Print selection without launching anything')
     parser.add_argument('--check', action='store_true', help='Check runtime dependencies without opening a window')
     parser.add_argument('--sxhkd', action='store_true', help='Focus-safe handoff for a synchronous replay sxhkd binding')
+    parser.add_argument('--daemon', action='store_true', help='Keep the renderer warm in the background')
     args = parser.parse_args()
     if args.check:
         import gi
@@ -635,6 +885,13 @@ def main():
         return
     os.environ['GDK_BACKEND'] = 'x11'
     runtime = configure_logging()
+    if args.daemon:
+        serve(runtime)
+        return
+    if not args.dry_run and not args.hold:
+        helper = Path(__file__).resolve().with_name('radial-menu-toggle')
+        command = [str(helper)] + (['--sxhkd'] if args.sxhkd else [])
+        raise SystemExit(subprocess.call(command))
     with (runtime / 'radial-menu.lock').open('w') as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

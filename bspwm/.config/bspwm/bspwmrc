@@ -11,6 +11,9 @@ done
 # Khởi động trình quản lý phím tắt
 pgrep -x sxhkd > /dev/null || sxhkd &
 
+# Warm the radial switcher once; Alt+Tab only sends a local toggle request.
+~/.local/bin/radial-menu-toggle --start &
+
 # Fix lỗi trỏ chuột biến thành dấu X đen trên nền desktop trống
 xsetroot -cursor_name left_ptr &
 
