@@ -100,7 +100,7 @@ Các thành phần chính:
 | `bash/` | `.bashrc` có alias, NVM, màu PS1 |
 | `bspwm/` | `bspwmrc`: 9 workspace, gaps 3px, border 1px, autostart sxhkd/picom/polybar/dunst/feh |
 | `btop/` | Cấu hình btop: màu truecolor, hiển thị CPU/Mem/Net/Proc |
-| `dunst/` | Dunst: vị trí top-right, radius 12px, font JetBrainsMono Nerd Font 10 |
+| `dunst/` | Dunst: glass Mocha, top-right, rộng 360px, radius 16px, Noto Sans 11 |
 | `fastfetch/` | Hiển thị thông tin hệ thống với separator `>\` |
 | `fcitx5/` | Bộ gõ tiếng Việt Unikey, trigger Shift/Ctrl+Shift |
 | `kew/` | Music player: đường dẫn ~/Musics, visualizer, notifications |
@@ -263,10 +263,10 @@ Mở tmux và nhấn `Prefix + I` (Ctrl+a, sau đó Shift+i) để cài đặt p
 
 Font chữ chính được sử dụng xuyên suốt hệ thống:
 
-- **JetBrainsMono Nerd Font** -- Font chính cho terminal, polybar, rofi, dunst, tmux, mpv OSD
+- **JetBrainsMono Nerd Font** -- Font chính cho terminal, polybar, rofi, tmux, mpv OSD; dự phòng icon cho Dunst
   - Polybar: size 11 (text), 13 (icons)
   - Rofi: size 12
-  - Dunst: size 10
+  - Dunst: Noto Sans 11, Nerd Font dự phòng cho icon
   - mpv OSD: size 30
 
 Nerd Fonts mở rộng các font chuẩn với icon glyphs (Material Design, FontAwesome, Devicons, Powerline...), đảm bảo hiển thị tốt các icon trên Polybar, Rofi, dunst.
@@ -277,7 +277,7 @@ Nerd Fonts mở rộng các font chuẩn với icon glyphs (Material Design, Fon
 
 ## Bảng Màu
 
-Hệ thống sử dụng bảng màu **Catppuccin Mocha** chính, phối một phần **Nord** cho Dunst.
+Hệ thống sử dụng bảng màu **Catppuccin Mocha**; Dunst dùng nền kính mờ với điểm nhấn lavender.
 
 ### Catppuccin Mocha (Alacritty, Tmux, Rofi, Polybar, mpv)
 
@@ -306,16 +306,21 @@ Hệ thống sử dụng bảng màu **Catppuccin Mocha** chính, phối một p
 | Normal | `#45475A` | Cửa sổ không được chọn |
 | Urgent | `#F38BA8` | Cửa sổ cần chú ý |
 
-### Dunst (Nord)
+### Dunst (Mocha Glass)
 
 | Mức độ | Nền | Chữ | Khung |
 |--------|-----|-----|-------|
-| Low | `#2E3440` | `#ECEFF4` | `#81A1C1` |
-| Normal | `#2E3440` | `#D8DEE9` | `#5E81AC` |
-| Critical | `#2E3440` | `#BF616A` | `#BF616A` |
+| Low | `#1E1E2ED9` | `#CDD6F4` | `#45475A` |
+| Normal | `#1E1E2ED9` | `#CDD6F4` | `#585B70` |
+| Critical | `#1E1E2ED9` | `#CDD6F4` | `#F38BA8` |
+
+Thông báo cách mép trên/phải 24px, viền 1px, icon 32–40px. Nền đục khoảng 85%; chữ và icon giữ nguyên độ rõ. Âm lượng/độ sáng dùng thanh tiến trình 6px, tự đóng sau 2 giây, không lưu lịch sử và cập nhật tại chỗ khi nhấn phím liên tục.
+
+Font nội dung: `Noto Sans` (gói `noto-fonts`); icon dùng Nerd Font dự phòng.
 
 ### Picom
 
+- Dunst: blur `dual_kawase`, strength 5; tự vẽ góc bo, không ảnh hưởng blur cửa sổ khác
 - Shadow opacity: 0.18
 - Active window opacity: 1.0
 - Inactive window opacity: 0.9
