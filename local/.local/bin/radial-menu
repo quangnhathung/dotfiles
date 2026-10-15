@@ -276,6 +276,8 @@ def run(args, x, items, handoff=None):
     # cannot select an initial sector or overwrite a keyboard selection.
     last_pointer = x.pointer()
     key_down = set()
+    # Ignore the opening chord and its autorepeat until both keys are released.
+    toggle_armed = not args.sxhkd
     loop = GLib.MainLoop()
     window = Gtk.Window(title='Radial Menu')
     window.set_decorated(False)
@@ -437,7 +439,7 @@ def run(args, x, items, handoff=None):
         text(cr, f'{page + 1} / {pages}', cx, cy + 32, 10, (0.65, 0.68, 0.78, 1))
         text(cr, items[selection].title if selection is not None else 'Chọn cửa sổ',
              cx, cy + radius + 27, 13, (0.80, 0.84, 0.96, 1), max_width=min(width - 48, 900), lines=2)
-        text(cr, 'Giữ Alt + Tab · Thả để chuyển' if args.hold else 'Enter / Click để chuyển',
+        text(cr, 'Giữ Alt + Tab · Thả để chuyển' if args.hold else 'Alt + Tab bật/tắt · Enter / Click để chuyển',
              cx, cy + radius + 64, 12, (0.80, 0.84, 0.96, 1))
         text(cr, ('1–9, 0 / ← → chọn' if args.hold else '1–9, 0 / Tab / ← → chọn') + ' · Cuộn / PgUp PgDn đổi trang · Esc hủy',
              cx, cy + radius + 87, 10, (0.65, 0.68, 0.78, 1), max_width=width - 32)
@@ -502,7 +504,7 @@ def run(args, x, items, handoff=None):
         grabbed_at = time.monotonic()
 
     def tick():
-        nonlocal ready, selection, last_pointer
+        nonlocal ready, selection, last_pointer, toggle_armed
         if closing:
             return False
         if args.hold and not args.sxhkd and not ready and not all(x.held()):
@@ -548,6 +550,12 @@ def run(args, x, items, handoff=None):
                     turn_page(-1 if ev.key.keycode == 4 else 1)
             elif ev.type == 2:
                 sym = x.lib.XLookupKeysym(C.byref(ev.key), 0)
+                if not args.hold and ev.key.keycode == x.trigger:
+                    if not toggle_armed:
+                        continue
+                    if ev.key.state & 8:  # Mod1 / Alt: second chord closes without switching.
+                        finish()
+                        return False
                 # Tab is the held trigger now; its autorepeat must not cycle windows.
                 if args.hold and ev.key.keycode == x.trigger:
                     continue
@@ -576,6 +584,8 @@ def run(args, x, items, handoff=None):
         if args.hold and not all(x.held()):
             finish(selection)
             return False
+        if not any(x.held()):
+            toggle_armed = True
         return True
 
     xid = 0

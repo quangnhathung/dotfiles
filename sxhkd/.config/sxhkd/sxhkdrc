@@ -7,9 +7,9 @@ super + Return
 	alacritty
 
 # Focus-safe synchronous replay: the launcher returns once its overlay owns focus.
-# Keep both ~ and ; so sxhkd can hand off its active keyboard grab while Tab is held.
+# Keep both ~ and ; so sxhkd can hand off its active keyboard grab safely.
 alt + ~Tab
-    ;~/.local/bin/radial-menu --hold --sxhkd
+    ;~/.local/bin/radial-menu --sxhkd
 
 # program launcher
 super + space
