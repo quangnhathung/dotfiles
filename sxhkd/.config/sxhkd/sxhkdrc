@@ -147,7 +147,7 @@ super + Next
 super + shift + Next
     ~/.local/bin/wallpaper.sh random
 # dynamic island
-super + b
+ctrl + b
     ~/.config/polybar/peek.sh
 
 # Tăng âm lượng
