@@ -415,7 +415,7 @@ fc-match 'Symbols Nerd Font'
 
 Icon ứng dụng dựa vào icon theme và file `.desktop`. Cài `papirus-icon-theme`/Adwaita; ứng dụng tự cài không có `.desktop` có thể xuất hiện bằng icon dự phòng.
 
-Hiệu ứng Polybar mở từ tâm cần `/usr/bin/python`, `libx11`, `libxext`, `xdotool` và extension X11 Shape. Ctrl + B gọi chấm đứng yên ở giữa mép trên; click chấm mở thanh và bắt đầu timer 120 giây khi mở hoàn toàn, sau đó thu về chấm. Nút chevron lên cuối thanh bên phải thu về orb ngay và hủy timer cũ; Ctrl + B khi đang hiện sẽ ẩn cả cụm. `launch.sh`/đăng nhập mới luôn bắt đầu ẩn cả hai bar. Cấu hình Picom loại Polybar khỏi zoom/fade, đồng thời bỏ blur và shadow riêng cho cửa sổ dot. Thanh hé lộ trong 1 giây, thu lại trong 1 giây; chữ giữ nguyên tỷ lệ. Có thể thử tắt animation bằng `POLYBAR_ANIMATION=0 ~/.config/polybar/peek.sh`. Khi helper lỗi, script tự chuyển trạng thái tức thời và ghi lý do vào log Polybar. Thời lượng chỉnh tại `OPEN_SECONDS` và `CLOSE_SECONDS` trong `polybar/.config/polybar/scripts/reveal.py`.
+Hiệu ứng Polybar mở từ tâm cần `/usr/bin/python`, `libx11`, `libxext`, `xdotool` và extension X11 Shape. Ctrl + B gọi chấm đứng yên ở giữa mép trên; click chấm mở thanh và bắt đầu timer 120 giây khi mở hoàn toàn, sau đó thu về chấm. Nút `<` cuối thanh bên phải thu về orb ngay và hủy timer cũ; Ctrl + B khi đang hiện sẽ ẩn cả cụm. `launch.sh`/đăng nhập mới luôn bắt đầu ẩn cả hai bar. Cấu hình Picom loại Polybar khỏi zoom/fade, đồng thời bỏ blur và shadow riêng cho cửa sổ dot. Thanh hé lộ trong 1 giây, thu lại trong 1 giây; chữ giữ nguyên tỷ lệ. Có thể thử tắt animation bằng `POLYBAR_ANIMATION=0 ~/.config/polybar/peek.sh`. Khi helper lỗi, script tự chuyển trạng thái tức thời và ghi lý do vào log Polybar. Thời lượng chỉnh tại `OPEN_SECONDS` và `CLOSE_SECONDS` trong `polybar/.config/polybar/scripts/reveal.py`.
 
 ### 7.2 Bộ gõ Fcitx5
 
@@ -531,7 +531,7 @@ Kết quả mong đợi: X11 có `DISPLAY`, bspwm liệt kê **I đến IX**, c�
 | Workspace       | Super + 1…9                                                                             | Chuyển đúng workspace                                                                |
 | Đóng cửa sổ     | Super + W                                                                               | Đóng cửa sổ thử; Super + Shift + W là kill                                           |
 | Focus hướng     | Super + phím hướng **keypad**                                                           | Binding thực tế dùng `KP_Left/KP_Down/KP_Up/KP_Right`                                |
-| Polybar         | Ctrl + B; click chấm; bấm nút chevron lên hoặc chờ 120 giây; Ctrl + B                   | Chấm đứng yên, mở thanh rồi thu về chấm; phím tắt ẩn hoàn toàn                       |
+| Polybar         | Ctrl + B; click chấm; bấm nút `<` hoặc chờ 120 giây; Ctrl + B                   | Chấm đứng yên, mở thanh rồi thu về chấm; phím tắt ẩn hoàn toàn                       |
 | Nội dung bar    | Quan sát user/Wi-Fi/CPU/GPU/audio/pin/ngày giờ                                          | Không có thông báo lỗi script, icon cách chữ 8px; mic/nhạc chỉ hiện khi có hoạt động |
 | Dunst           | `notify-send -i dialog-information 'Kiểm tra tiếng Việt' 'Thông báo sau khi khôi phục'` | Thẻ kính mờ, chữ đủ dấu, icon hiển thị đúng                                          |
 | Âm lượng        | Phím tăng/giảm/mute                                                                     | Thiết bị đổi thật; OSD cập nhật tại chỗ và đóng sau 2 giây                           |

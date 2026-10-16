@@ -420,7 +420,7 @@ Chức năng: Khởi động lại hai bar `island` và `dot` dùng cấu hình 
 
 ### `~/.config/polybar/peek.sh`
 
-Chức năng: `Ctrl + b` bật/tắt cả cụm. Khi bật, orb tối hiện ở giữa mép trên và không tự tắt. Click trái vào orb gọi `peek.sh expand`, mở thanh trong 120 giây rồi thu lại thành orb. Nút chevron lên ở cuối thanh bên phải gọi `peek.sh collapse` để thu về orb ngay, hủy timer của lần mở đó. Nhấn Ctrl + B khi orb hoặc thanh đang hiện sẽ ẩn hoàn toàn. Nếu một bar chết, lần gọi tiếp theo khôi phục nó. Các thao tác được tuần tự hóa bằng `flock`; double-click không đóng thanh hoặc khởi động lại timer, timer cũ không tác động tới lần mở mới hay bar vừa restart.
+Chức năng: `Ctrl + b` bật/tắt cả cụm. Khi bật, orb tối hiện ở giữa mép trên và không tự tắt. Click trái vào orb gọi `peek.sh expand`, mở thanh trong 120 giây rồi thu lại thành orb. Nút `<` ở cuối thanh bên phải gọi `peek.sh collapse` để thu về orb ngay, hủy timer của lần mở đó. Nhấn Ctrl + B khi orb hoặc thanh đang hiện sẽ ẩn hoàn toàn. Nếu một bar chết, lần gọi tiếp theo khôi phục nó. Các thao tác được tuần tự hóa bằng `flock`; double-click không đóng thanh hoặc khởi động lại timer, timer cũ không tác động tới lần mở mới hay bar vừa restart.
 
 Dot có dạng ống kính tròn khoảng 25px với vùng bấm 40 × 40px, viền than/xám tối, kính xanh đậm và phản sáng nhỏ xanh/rosewater. Các lớp là glyph vector của font Nerd hiện có. Có thể đổi mã màu trong `format` của `[module/island-dot]` tại `config.ini`; thứ tự là viền, gờ, lòng tối, kính, vùng sáng, phản sáng xanh, phản sáng trắng, ánh xanh phía dưới. Giữ đồng bộ font, offset và kích thước bar khi đổi kích thước orb.
 
