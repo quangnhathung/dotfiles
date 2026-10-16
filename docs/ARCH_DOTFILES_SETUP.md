@@ -532,7 +532,7 @@ Kết quả mong đợi: X11 có `DISPLAY`, bspwm liệt kê **I đến IX**, c�
 | Đóng cửa sổ     | Super + W                                                                               | Đóng cửa sổ thử; Super + Shift + W là kill                                           |
 | Focus hướng     | Super + phím hướng **keypad**                                                           | Binding thực tế dùng `KP_Left/KP_Down/KP_Up/KP_Right`                                |
 | Polybar         | Ctrl + B; click chấm; bấm nút `<` hoặc chờ 120 giây; Ctrl + B                   | Chấm đứng yên, mở thanh rồi thu về chấm; phím tắt ẩn hoàn toàn                       |
-| Nội dung bar    | Quan sát user/Wi-Fi/CPU/GPU/audio/pin/ngày giờ                                          | Không có thông báo lỗi script, icon cách chữ 8px; mic/nhạc chỉ hiện khi có hoạt động |
+| Nội dung bar    | Quan sát user/Wi-Fi/CPU/RAM/SWAP/GPU/audio/pin/ngày giờ; đối chiếu `free -h` | RAM/SWAP là dung lượng đang dùng, cập nhật mỗi 2 giây; không lỗi icon/script, mic/nhạc chỉ hiện khi hoạt động |
 | Dunst           | `notify-send -i dialog-information 'Kiểm tra tiếng Việt' 'Thông báo sau khi khôi phục'` | Thẻ kính mờ, chữ đủ dấu, icon hiển thị đúng                                          |
 | Âm lượng        | Phím tăng/giảm/mute                                                                     | Thiết bị đổi thật; OSD cập nhật tại chỗ và đóng sau 2 giây                           |
 | Độ sáng         | Phím brightness                                                                         | Màn hình thay đổi và OSD đúng phần trăm                                              |

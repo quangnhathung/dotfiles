@@ -108,7 +108,7 @@ Các thành phần chính:
 | `local/`     | Script desktop, radial menu và launcher cá nhân; xem bộ lọc triển khai trong hướng dẫn |
 | `mpv/`       | mpv: HW decode vaapi, profile gpu-hq, OSD Catppuccin                                   |
 | `picom/`     | Picom: backend glx, shadow, animation zoom, corner radius 13px                         |
-| `polybar/`   | Polybar: Mocha Glass island, rộng 78%, cao 44px, bo góc 16px, 12 module files          |
+| `polybar/`   | Polybar: Mocha Glass island, rộng 78%, cao 44px, bo góc 16px, 14 module files          |
 | `rofi/`      | 3 cấu hình: app launcher (drun), powermenu (grid), chrome-menu                         |
 | `sxhkd/`     | Tất cả phím tắt: di chuyển cửa sổ, media keys, workspace                               |
 | `thunar/`    | Thunar: hiện hidden files, Icon View, custom action "Open Terminal Here"               |
@@ -487,6 +487,8 @@ Thanh rộng 78%, cao 44px, cách mép trên 12px, bo góc 16px. SSID giới h�
 
 Workspace hiển thị bằng số 1–9; workspace trống được ẩn, trừ workspace đang chọn. Workspace đang chọn có nền lavender và số tối; workspace có cửa sổ dùng chữ sáng, trạng thái urgent dùng chữ hồng đỏ. Các số dùng font monospace và padding ngang 8px.
 
+RAM và SWAP nằm sau CPU, cập nhật mỗi 2 giây và hiển thị dung lượng đang dùng, tự chuyển MiB/GiB. RAM tính `MemTotal - MemAvailable`, swap tính `SwapTotal - SwapFree` từ `/proc/meminfo`; có thể đối chiếu với `free -h`. RAM chuyển hồng đỏ khi dùng từ 90%. Swap chưa dùng hoặc chưa cấu hình hiển thị `0 MiB`. Hai module dùng [internal/memory của Polybar](https://github.com/polybar/polybar/wiki/Module:-memory), không cần script hay dependency mới.
+
 Kiểm thử lifecycle và module script không cần desktop thật:
 
 ```bash
@@ -496,7 +498,7 @@ python3 -B -m unittest discover -s tests -p test_polybar.py -v
 Layout hiện tại:
 
 ```
-[Left]  power | user | wifi | cpu | mic-status | kew
+[Left]  power | user | wifi | cpu | ram | swap | mic-status | kew
 [Center] bspwm workspace numbers
 [Right] gpu | pulseaudio | battery | date | collapse
 ```
