@@ -109,6 +109,14 @@ try:
 except (OSError, AssertionError): raise SystemExit(1)
 '''
 
+SLEEP = r'''#!/bin/sh
+if [ "$1" = 120 ]; then
+    printf '%s\n' "$1" >> "$TEST_STATE/timer-requests"
+    exec /usr/bin/sleep "${TEST_HOLD_SLEEP:-8}"
+fi
+exec /usr/bin/sleep "$@"
+'''
+
 
 class PolybarLifecycleTests(unittest.TestCase):
     def setUp(self):
@@ -123,7 +131,7 @@ class PolybarLifecycleTests(unittest.TestCase):
         self.state = self.runtime / 'polybar-island'
         self.env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ['PATH'],
                         XDG_RUNTIME_DIR=str(self.runtime), TEST_STATE=str(self.base), DISPLAY='')
-        for name, text in [('polybar', BAR), ('polybar-msg', MSG),
+        for name, text in [('polybar', BAR), ('polybar-msg', MSG), ('sleep', SLEEP),
                            ('xdotool', '#!/bin/sh\nexit 0\n')]:
             p = self.bin / name
             p.write_text(text)
@@ -257,7 +265,7 @@ class PolybarLifecycleTests(unittest.TestCase):
         time.sleep(6.8)  # both obsolete timers have now expired
         self.assertTrue((self.state / 'visible').exists())
         self.assertEqual(self.events()[-1], [second, 'show'])
-        while (self.state / 'visible').exists() and time.monotonic() - shown < 9:
+        while self.state_name() != 'dot' and time.monotonic() - shown < 10:
             time.sleep(.1)
         self.assertFalse((self.state / 'visible').exists())
         self.assertEqual(self.events_for('island')[-1], 'hide')
@@ -279,6 +287,40 @@ class PolybarLifecycleTests(unittest.TestCase):
         self.assertEqual(self.events_for('island'), ['hide', 'show'])
         self.ok('peek.sh')
         self.assertEqual(self.state_name(), 'hidden')
+
+    def test_expanded_timer_requests_120_seconds(self):
+        self.expand()
+        requested = self.base / 'timer-requests'
+        deadline = time.monotonic() + 1
+        while not requested.exists() and time.monotonic() < deadline:
+            time.sleep(.01)
+        self.assertEqual(requested.read_text().splitlines(), ['120'])
+
+    def test_collapse_returns_to_dot_and_duplicate_is_ignored(self):
+        self.expand()
+        self.ok('peek.sh', 'collapse')
+        self.assertEqual(self.state_name(), 'dot')
+        self.assertFalse((self.state / 'visible').exists())
+        self.assertEqual(self.events_for('island'), ['hide', 'show', 'hide'])
+        self.assertEqual(self.events_for('dot'), ['hide', 'show', 'hide', 'show'])
+        events = self.events()
+        self.ok('peek.sh', 'collapse')
+        self.assertEqual(self.events(), events)
+        self.ok('peek.sh')
+        self.ok('peek.sh', 'collapse')
+        self.assertEqual(self.state_name(), 'hidden')
+
+    def test_manual_collapse_invalidates_timer_before_reopening(self):
+        self.expand(TEST_HOLD_SLEEP='.5')
+        old_token = (self.state / 'visible').read_text()
+        self.ok('peek.sh', 'collapse')
+        self.ok('peek.sh', 'expand', TEST_HOLD_SLEEP='3')
+        new_token = (self.state / 'visible').read_text()
+        self.assertNotEqual(new_token, old_token)
+        time.sleep(.6)
+        self.assertEqual(self.state_name(), 'expanded')
+        self.assertEqual((self.state / 'visible').read_text(), new_token)
+        self.ok('peek.sh', 'collapse')
 
     def test_stale_click_while_hidden_is_ignored(self):
         self.ok('launch.sh')

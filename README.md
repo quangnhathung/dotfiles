@@ -52,7 +52,7 @@ Các thành phần chính:
 
 ## Tính Năng Nổi Bật
 
-- **Polybar "Dynamic Island"** -- Ctrl + B gọi chấm thu gọn; click mở thanh nổi, sau 8 giây thu lại thành chấm
+- **Polybar "Dynamic Island"** -- Ctrl + B gọi chấm thu gọn; click mở thanh nổi, sau 120 giây thu lại thành chấm
 - **Catppuccin Mocha xuyên suốt** -- Màu sắc đồng bộ từ terminal, window manager đến tmux, rofi, polybar
 - **Keyboard-driven** -- Toàn bộ thao tác cửa sổ, di chuyển, khởi động ứng dụng đều bằng phím tắt
 - **GPU monitoring cả Intel lẫn NVIDIA** -- Hiển thị tần số iGPU và mức sử dụng NVIDIA trên Polybar
@@ -108,7 +108,7 @@ Các thành phần chính:
 | `local/`     | Script desktop, radial menu và launcher cá nhân; xem bộ lọc triển khai trong hướng dẫn |
 | `mpv/`       | mpv: HW decode vaapi, profile gpu-hq, OSD Catppuccin                                   |
 | `picom/`     | Picom: backend glx, shadow, animation zoom, corner radius 13px                         |
-| `polybar/`   | Polybar: Mocha Glass island, rộng 78%, cao 44px, bo góc 16px, 11 module files          |
+| `polybar/`   | Polybar: Mocha Glass island, rộng 78%, cao 44px, bo góc 16px, 12 module files          |
 | `rofi/`      | 3 cấu hình: app launcher (drun), powermenu (grid), chrome-menu                         |
 | `sxhkd/`     | Tất cả phím tắt: di chuyển cửa sổ, media keys, workspace                               |
 | `thunar/`    | Thunar: hiện hidden files, Icon View, custom action "Open Terminal Here"               |
@@ -420,11 +420,11 @@ Chức năng: Khởi động lại hai bar `island` và `dot` dùng cấu hình 
 
 ### `~/.config/polybar/peek.sh`
 
-Chức năng: `Ctrl + b` bật/tắt cả cụm. Khi bật, orb tối hiện ở giữa mép trên và không tự tắt. Click trái vào orb gọi `peek.sh expand`, mở thanh trong 8 giây rồi thu lại thành orb. Nhấn Ctrl + B khi orb hoặc thanh đang hiện sẽ ẩn hoàn toàn. Nếu một bar chết, lần gọi tiếp theo khôi phục nó. Các thao tác được tuần tự hóa bằng `flock`; double-click không đóng thanh hoặc khởi động lại timer, timer cũ không tác động tới lần mở mới hay bar vừa restart.
+Chức năng: `Ctrl + b` bật/tắt cả cụm. Khi bật, orb tối hiện ở giữa mép trên và không tự tắt. Click trái vào orb gọi `peek.sh expand`, mở thanh trong 120 giây rồi thu lại thành orb. Nút chevron lên ở cuối thanh bên phải gọi `peek.sh collapse` để thu về orb ngay, hủy timer của lần mở đó. Nhấn Ctrl + B khi orb hoặc thanh đang hiện sẽ ẩn hoàn toàn. Nếu một bar chết, lần gọi tiếp theo khôi phục nó. Các thao tác được tuần tự hóa bằng `flock`; double-click không đóng thanh hoặc khởi động lại timer, timer cũ không tác động tới lần mở mới hay bar vừa restart.
 
 Dot có dạng ống kính tròn khoảng 25px với vùng bấm 40 × 40px, viền than/xám tối, kính xanh đậm và phản sáng nhỏ xanh/rosewater. Các lớp là glyph vector của font Nerd hiện có. Có thể đổi mã màu trong `format` của `[module/island-dot]` tại `config.ini`; thứ tự là viền, gờ, lòng tối, kính, vùng sáng, phản sáng xanh, phản sáng trắng, ánh xanh phía dưới. Giữ đồng bộ font, offset và kích thước bar khi đổi kích thước orb.
 
-Thanh hé lộ ngang từ tâm trong 1 giây và thu về tâm trong 1 giây, với chuyển động chậm dần. Chữ/icon giữ nguyên tỷ lệ, các module giữ nguyên vị trí. Timer 8 giây bắt đầu khi mở hoàn toàn. Helper `scripts/reveal.py` dùng Python hệ thống, `libx11`, `libxext`, `xdotool` và X11 Shape; nếu không dùng được, script hiện/ẩn tức thời. Picom loại Polybar khỏi zoom/fade để hiệu ứng không chồng nhau. Thời lượng nằm ở `OPEN_SECONDS`/`CLOSE_SECONDS` trong helper. Để tắt hiệu ứng, đặt `export POLYBAR_ANIMATION=0` trong môi trường phiên trước khi chạy `peek.sh`; thử một lần bằng `POLYBAR_ANIMATION=0 ~/.config/polybar/peek.sh`.
+Thanh hé lộ ngang từ tâm trong 1 giây và thu về tâm trong 1 giây, với chuyển động chậm dần. Chữ/icon giữ nguyên tỷ lệ, các module giữ nguyên vị trí. Timer 120 giây bắt đầu khi mở hoàn toàn. Helper `scripts/reveal.py` dùng Python hệ thống, `libx11`, `libxext`, `xdotool` và X11 Shape; nếu không dùng được, script hiện/ẩn tức thời. Picom loại Polybar khỏi zoom/fade để hiệu ứng không chồng nhau. Thời lượng nằm ở `OPEN_SECONDS`/`CLOSE_SECONDS` trong helper. Để tắt hiệu ứng, đặt `export POLYBAR_ANIMATION=0` trong môi trường phiên trước khi chạy `peek.sh`; thử một lần bằng `POLYBAR_ANIMATION=0 ~/.config/polybar/peek.sh`.
 
 Trạng thái và log nằm trong `$XDG_RUNTIME_DIR/polybar-island/`; nếu thiếu biến này, dùng `/tmp/polybar-island-$UID/` riêng với quyền `0700`. `state` lưu `hidden`, `dot` hoặc `expanded`; `visible` chỉ chứa token timer lúc mở rộng. `bar.pid` và `dot.pid` lưu PID cùng thời điểm khởi tạo tiến trình để tránh dùng nhầm PID cũ. Log `polybar.log` xoay vòng khoảng 64 KiB và giữ một bản `.1`. Phụ thuộc runtime: Bash, `flock` (util-linux), `timeout` (coreutils), `polybar-msg`; `xdotool` giúp nâng bar lên trên cửa sổ khác.
 
@@ -498,7 +498,7 @@ Layout hiện tại:
 ```
 [Left]  power | user | wifi | cpu | mic-status | kew
 [Center] bspwm workspace numbers
-[Right] gpu | pulseaudio | battery | date
+[Right] gpu | pulseaudio | battery | date | collapse
 ```
 
 ### Theme Rofi
@@ -540,7 +540,7 @@ pgrep -a -x picom
 pgrep -a -x dunst
 ```
 
-Polybar chạy nhưng chưa hiện là bình thường: nhấn **Ctrl + B** để gọi chấm, click chấm để mở thanh trong 8 giây rồi thu về chấm. Nếu thiếu wallpaper, khôi phục ảnh trước khi gọi script chuyển nền. Nếu thiếu ảnh Rofi, kiểm tra file và đường dẫn tuyệt đối trong theme.
+Polybar chạy nhưng chưa hiện là bình thường: nhấn **Ctrl + B** để gọi chấm, click chấm để mở thanh trong 120 giây rồi thu về chấm. Nếu thiếu wallpaper, khôi phục ảnh trước khi gọi script chuyển nền. Nếu thiếu ảnh Rofi, kiểm tra file và đường dẫn tuyệt đối trong theme.
 
 ---
 
