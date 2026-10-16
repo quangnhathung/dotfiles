@@ -415,7 +415,7 @@ fc-match 'Symbols Nerd Font'
 
 Icon ứng dụng dựa vào icon theme và file `.desktop`. Cài `papirus-icon-theme`/Adwaita; ứng dụng tự cài không có `.desktop` có thể xuất hiện bằng icon dự phòng.
 
-Hiệu ứng Polybar mở từ tâm cần `/usr/bin/python`, `libx11`, `libxext`, `xdotool` và extension X11 Shape. Ctrl + B gọi chấm đứng yên ở giữa mép trên; click chấm mở thanh và bắt đầu timer 8 giây khi mở hoàn toàn, sau đó thu về chấm. Ctrl + B khi đang hiện sẽ ẩn cả cụm. `launch.sh`/đăng nhập mới luôn bắt đầu ẩn cả hai bar. Cấu hình Picom loại Polybar khỏi zoom/fade, đồng thời bỏ blur và shadow riêng cho cửa sổ dot. Thanh hé lộ trong 240 ms, thu lại trong 180 ms; chữ giữ nguyên tỷ lệ. Có thể thử tắt animation bằng `POLYBAR_ANIMATION=0 ~/.config/polybar/peek.sh`. Khi helper lỗi, script tự chuyển trạng thái tức thời và ghi lý do vào log Polybar. Thời lượng chỉnh tại `OPEN_SECONDS` và `CLOSE_SECONDS` trong `polybar/.config/polybar/scripts/reveal.py`.
+Hiệu ứng Polybar mở từ tâm cần `/usr/bin/python`, `libx11`, `libxext`, `xdotool` và extension X11 Shape. Ctrl + B gọi chấm đứng yên ở giữa mép trên; click chấm mở thanh và bắt đầu timer 8 giây khi mở hoàn toàn, sau đó thu về chấm. Ctrl + B khi đang hiện sẽ ẩn cả cụm. `launch.sh`/đăng nhập mới luôn bắt đầu ẩn cả hai bar. Cấu hình Picom loại Polybar khỏi zoom/fade, đồng thời bỏ blur và shadow riêng cho cửa sổ dot. Thanh hé lộ trong 1 giây, thu lại trong 1 giây; chữ giữ nguyên tỷ lệ. Có thể thử tắt animation bằng `POLYBAR_ANIMATION=0 ~/.config/polybar/peek.sh`. Khi helper lỗi, script tự chuyển trạng thái tức thời và ghi lý do vào log Polybar. Thời lượng chỉnh tại `OPEN_SECONDS` và `CLOSE_SECONDS` trong `polybar/.config/polybar/scripts/reveal.py`.
 
 ### 7.2 Bộ gõ Fcitx5
 

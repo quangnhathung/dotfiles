@@ -101,7 +101,7 @@ polybar_ipc() {
 polybar_transition() {
     local action=$1 error
     if [[ ${POLYBAR_ANIMATION:-1} != 0 && -n ${DISPLAY:-} && -x /usr/bin/python ]]; then
-        if error=$(timeout -k 1s 3s /usr/bin/python "$POLYBAR_CONFIG_DIR/scripts/reveal.py" "$action" "$BAR_PID" 2>&1); then
+        if error=$(timeout -k 1s 4s /usr/bin/python "$POLYBAR_CONFIG_DIR/scripts/reveal.py" "$action" "$BAR_PID" 2>&1); then
             return 0
         fi
         polybar_log "Reveal unavailable, using instant $action: $error"

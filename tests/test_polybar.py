@@ -36,12 +36,14 @@ class RevealTests(unittest.TestCase):
             frames = []
             def sleep(delay):
                 now[0] += max(delay, .00001)
-            reveal.animate_frames(.240, opening, frames.append, lambda: now[0], sleep)
+            duration = reveal.OPEN_SECONDS if opening else reveal.CLOSE_SECONDS
+            reveal.animate_frames(duration, opening, frames.append, lambda: now[0], sleep)
             self.assertEqual(frames[0], 0 if opening else 1)
             self.assertEqual(frames[-1], 1 if opening else 0)
             ordered = frames if opening else list(reversed(frames))
             self.assertEqual(ordered, sorted(ordered))
-            self.assertLessEqual(now[0], .260)
+            self.assertGreaterEqual(now[0], duration)
+            self.assertLessEqual(now[0], duration + 1 / reveal.FPS + .001)
 
     def test_show_masks_before_mapping_and_hide_unmaps_before_restore(self):
         for action in ('show', 'hide'):

@@ -8,8 +8,8 @@ import subprocess
 import sys
 import time
 
-OPEN_SECONDS = 0.240
-CLOSE_SECONDS = 0.180
+OPEN_SECONDS = 0.8
+CLOSE_SECONDS = 0.8
 FPS = 60
 
 
