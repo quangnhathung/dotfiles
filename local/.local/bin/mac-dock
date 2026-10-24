@@ -28,6 +28,8 @@ if not CONFIG_PATH.exists():
 RUNTIME = Path(os.environ.get('XDG_RUNTIME_DIR', f'/tmp/mac-dock-{os.getuid()}'))
 SOCKET = RUNTIME / 'mac-dock.sock'
 LOCK = RUNTIME / 'daemon.lock'
+STATE = Path(os.environ.get('XDG_STATE_HOME', Path.home() / '.local/state')) / 'mac-dock'
+RECENTS = STATE / 'recent.json'
 
 
 def load_config():
@@ -37,6 +39,10 @@ def load_config():
     pinned = parser['pinned'].get('apps', '') if parser.has_section('pinned') else ''
     getint = lambda key, default: dock.getint(key, fallback=default) if hasattr(dock, 'getint') else default
     get = lambda key, default: dock.get(key, fallback=default) if hasattr(dock, 'get') else default
+    def getbool(key, default):
+        value = dock.get(key, fallback=None) if hasattr(dock, 'get') else None
+        return default if value is None else str(value).strip().casefold() in {'1', 'true', 'yes', 'on'}
+
     return {
         'height': getint('height', 92),
         'bottom_margin': getint('bottom-margin', 18),
@@ -44,9 +50,16 @@ def load_config():
         'item_gap': getint('item-gap', 10),
         'separator_gap': getint('separator-gap', 18),
         'max_width_percent': getint('max-width-percent', 90),
-        'icon_size': getint('icon-size', 52),
+        'icon_size': getint('tile-size', getint('icon-size', 48)),
         'zoom_size': getint('zoom-size', 68),
-        'animation_ms': getint('animation-ms', 260),
+        'animation_ms': getint('animation-ms', 500),
+        'autohide': getbool('autohide', False),
+        'autohide_delay': float(get('autohide-delay', '0.2')),
+        'scroll_step': getint('scroll-step', 240),
+        'show_recents': getbool('show-recents', True),
+        'recent_limit': getint('recent-limit', 3),
+        'static_only': getbool('static-only', False),
+        'scroll_to_open': getbool('scroll-to-open', False),
         'background': get('background', 'rgba(30,30,46,.78)'),
         'foreground': get('foreground', '#CDD6F4'),
         'accent': get('accent', '#B4BEFE'),
@@ -57,6 +70,20 @@ def load_config():
 def runtime_init():
     RUNTIME.mkdir(mode=0o700, parents=True, exist_ok=True)
     os.chmod(RUNTIME, 0o700)
+
+
+def load_recents():
+    try:
+        values = json.loads(RECENTS.read_text())
+        return [str(value) for value in values if isinstance(value, str)]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def remember_recent(key, limit):
+    values = [key] + [item for item in load_recents() if item != key]
+    STATE.mkdir(mode=0o700, parents=True, exist_ok=True)
+    RECENTS.write_text(json.dumps(values[:max(0, limit)]))
 
 
 def app_key(info):
@@ -113,13 +140,25 @@ def focus(node):
     return result.returncode == 0
 
 
+def dock_content_width(item_count, has_separator, cfg):
+    """Return the exact width needed by buttons, gaps and separator."""
+    if not item_count:
+        return cfg['icon_size']
+    gaps = item_count if has_separator else max(0, item_count - 1)
+    separator = cfg['separator_gap'] if has_separator else 0
+    return item_count * cfg['icon_size'] + gaps * cfg['item_gap'] + separator
+
+
 def dock_width(monitor_width, item_count, has_separator, cfg):
     """Return the intrinsic width, clamped for a usable horizontal scroller."""
-    slots = item_count + (1 if has_separator else 0)
-    content_width = max(cfg['icon_size'], slots * cfg['icon_size'] + max(0, slots - 1) * cfg['item_gap'])
+    content_width = dock_content_width(item_count, has_separator, cfg)
     width = 2 * cfg['frame_padding'] + content_width
     maximum = int(monitor_width * cfg['max_width_percent'] / 100)
     return min(maximum, max(width, 2 * cfg['frame_padding'] + cfg['icon_size']))
+
+
+def dock_overflows(monitor_width, item_count, has_separator, cfg):
+    return 2 * cfg['frame_padding'] + dock_content_width(item_count, has_separator, cfg) > int(monitor_width * cfg['max_width_percent'] / 100)
 
 
 class Dock:
@@ -139,6 +178,10 @@ class Dock:
         self.loop = None
         self.lock = None
         self.has_separator = False
+        self.has_overflow = False
+        self.hide_timer = None
+        self.recent_keys = load_recents()
+        self.edge_timer = None
 
     def do_activate(self):
         if self.window is not None:
@@ -150,27 +193,25 @@ class Dock:
         self.window.set_focusable(False)
         self.window.set_opacity(0.98)
         self.box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
-        self.box.set_margin_start(self.cfg['frame_padding']); self.box.set_margin_end(self.cfg['frame_padding'])
-        self.box.set_margin_top(10); self.box.set_margin_bottom(10)
         self.content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=self.cfg['item_gap'])
         self.scroller = Gtk.ScrolledWindow()
         self.scroller.set_hexpand(True)
         self.scroller.set_vexpand(False)
-        self.scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+        self.scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.NEVER)
         self.scroller.set_has_frame(False)
         self.scroller.set_child(self.content)
         self.box.append(self.scroller)
         self.window.set_child(self.box)
         css = Gtk.CssProvider()
         css.load_from_data(f"""
-            window {{ background: transparent; }}
-            .dock {{ background-color: {self.cfg['background']}; border: 0; border-radius: 26px; box-shadow: 0 8px 24px rgba(0,0,0,.30); }}
-            scrolledwindow, viewport {{ background-color: transparent; border: 0; }}
-            button {{ background-color: transparent; background-image: none; border: 0; box-shadow: none; outline: none; padding: 0; min-width: 52px; min-height: 60px; }}
+            window {{ background-color: transparent; box-shadow: none; }}
+            .dock {{ background-color: {self.cfg['background']}; border: 0; border-radius: 26px; box-shadow: none; padding: 10px {self.cfg['frame_padding']}px; }}
+            scrolledwindow, viewport {{ background-color: transparent; border: 0; padding: 0; margin: 0; }}
+            button {{ background-color: transparent; background-image: none; border: 0; box-shadow: none; outline: none; padding: 0; min-width: {self.cfg['icon_size']}px; min-height: 58px; }}
             button:hover {{ background-color: transparent; background-image: none; border: 0; box-shadow: none; }}
             label {{ color: {self.cfg['foreground']}; }}
             .indicator {{ color: {self.cfg['accent']}; font-size: 8px; min-height: 8px; }}
-            separator {{ background: rgba(205,214,244,.35); min-width: 1px; margin: 8px 4px; }}
+            separator {{ background: rgba(205,214,244,.35); min-width: 1px; margin: 0; }}
         """.encode())
         Gtk.StyleContext.add_provider_for_display(
             self.window.get_display(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
@@ -179,13 +220,21 @@ class Dock:
         controller.connect('motion', self.motion)
         controller.connect('leave', lambda *_: self.reset_zoom())
         self.box.add_controller(controller)
+        scroll = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL | Gtk.EventControllerScrollFlags.HORIZONTAL)
+        scroll.connect('scroll', self.scroll)
+        self.box.add_controller(scroll)
         click = Gtk.GestureClick()
         click.connect('pressed', self.click)
         self.box.add_controller(click)
         self.window.connect('close-request', lambda *_: True)
         self.window.realize()
         self.refresh()
-        self.window.set_visible(False)
+        self.progress = 0.0 if self.cfg['autohide'] else 1.0
+        self.visible = not self.cfg['autohide']
+        self.window.set_visible(self.visible)
+        self.position()
+        if self.cfg['autohide']:
+            self.edge_timer = GLib.timeout_add(60, self.autohide_poll)
 
     def refresh(self):
         if self.box is None:
@@ -205,35 +254,58 @@ class Dock:
             if info and id(info) not in seen:
                 entries.append((info, running.get(app_key(info), []), True))
                 seen.add(id(info))
+        if self.cfg['show_recents'] and not self.cfg['static_only']:
+            for key in self.recent_keys:
+                info = self.catalog.get(key.casefold())
+                if info and id(info) not in seen:
+                    entries.append((info, running.get(app_key(info), []), False))
+                    seen.add(id(info))
         for key, nodes in running.items():
             if any(app_key(info) == key for info, _, _ in entries):
                 continue
             info = self.catalog.get(key)
             if info:
                 entries.append((info, nodes, False))
+        if self.cfg['static_only']:
+            entries = [item for item in entries if item[1]]
         self.items = entries
         separator_added = False
         for info, nodes, pinned in entries:
             if not pinned and not separator_added and any(item[2] for item in entries):
+                separator_slot = Gtk.Box()
+                separator_slot.set_size_request(self.cfg['separator_gap'], self.cfg['icon_size'] + 10)
                 separator = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
-                self.content.append(separator)
+                separator.set_size_request(1, self.cfg['icon_size'] + 10)
+                separator.set_halign(Gtk.Align.CENTER)
+                separator_slot.append(separator)
+                self.content.append(separator_slot)
                 self.has_separator = separator_added = True
             button = Gtk.Button()
             button.set_tooltip_text(info.get_name() or app_key(info))
             button.set_focusable(False)
             button.set_size_request(self.cfg['icon_size'], self.cfg['icon_size'] + 10)
             column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            column.set_halign(Gtk.Align.CENTER)
+            column.set_valign(Gtk.Align.CENTER)
+            icon_slot = Gtk.Box()
+            icon_slot.set_size_request(self.cfg['icon_size'], self.cfg['icon_size'])
+            icon_slot.set_halign(Gtk.Align.CENTER)
+            icon_slot.set_valign(Gtk.Align.CENTER)
             image = Gtk.Image.new_from_gicon(info.get_icon() or Gio.ThemedIcon.new('application-x-executable'))
             image.set_pixel_size(self.cfg['icon_size'])
-            column.append(image)
+            image.set_halign(Gtk.Align.CENTER)
+            image.set_valign(Gtk.Align.CENTER)
+            icon_slot.append(image)
+            column.append(icon_slot)
             indicator = Gtk.Label(label='●' if nodes else '')
             indicator.add_css_class('indicator')
+            indicator.set_size_request(self.cfg['icon_size'], 8)
+            indicator.set_halign(Gtk.Align.CENTER)
             column.append(indicator)
             button.set_child(column)
             self.content.append(button)
             self.buttons.append((button, image, info, nodes))
-        slots = len(self.buttons) + (1 if self.has_separator else 0)
-        content_width = max(self.cfg['icon_size'], slots * self.cfg['icon_size'] + max(0, slots - 1) * self.cfg['item_gap'])
+        content_width = dock_content_width(len(self.buttons), self.has_separator, self.cfg)
         self.content.set_size_request(content_width, self.cfg['icon_size'] + 10)
         self.position()
 
@@ -255,7 +327,9 @@ class Dock:
             return
         geo = self.monitor_geometry()
         width = dock_width(geo.width, len(self.buttons), self.has_separator, self.cfg)
+        self.has_overflow = dock_overflows(geo.width, len(self.buttons), self.has_separator, self.cfg)
         self.window.set_default_size(width, self.cfg['height'])
+        self.window.set_size_request(width, self.cfg['height'])
         self.window.get_surface()
         self.window.realize()
         xid = self.window.get_surface().get_xid()
@@ -264,6 +338,10 @@ class Dock:
         x = geo.x + max(0, (geo.width - width) // 2)
         y = round(hidden_y + (shown_y - hidden_y) * self.progress)
         self._move_raise(xid, x, y)
+        adjustment = self.scroller.get_hadjustment()
+        adjustment.set_upper(max(width - 2 * self.cfg['frame_padding'], dock_content_width(len(self.buttons), self.has_separator, self.cfg)))
+        adjustment.set_page_size(max(1, width - 2 * self.cfg['frame_padding']))
+        adjustment.set_value(min(adjustment.get_value(), max(0, adjustment.get_upper() - adjustment.get_page_size())))
 
     def _move_raise(self, xid, x, y):
         subprocess.run(['xdotool', 'windowmove', str(xid), str(x), str(y)],
@@ -283,6 +361,47 @@ class Dock:
         for _button, image, _info, _nodes in self.buttons:
             image.set_pixel_size(self.cfg['icon_size'])
 
+    def scroll(self, _controller, dx, dy):
+        if not self.has_overflow:
+            return False
+        adjustment = self.scroller.get_hadjustment()
+        delta = dx if abs(dx) > abs(dy) else dy
+        value = adjustment.get_value() + delta * self.cfg['scroll_step'] / 100.0
+        maximum = max(0, adjustment.get_upper() - adjustment.get_page_size())
+        adjustment.set_value(max(0, min(maximum, value)))
+        return True
+
+    def autohide_poll(self):
+        if not self.cfg['autohide'] or not self.window:
+            return False
+        try:
+            values = {}
+            for line in subprocess.check_output(['xdotool', 'getmouselocation', '--shell'], text=True, timeout=.2).splitlines():
+                key, value = line.split('=', 1)
+                values[key] = int(value)
+            geo = self.monitor_geometry()
+            near_edge = values.get('Y', -1) >= geo.y + geo.height - 2
+            if near_edge and not self.visible:
+                if self.hide_timer is None:
+                    self.hide_timer = GLib.timeout_add(round(self.cfg['autohide_delay'] * 1000), self.delayed_show)
+            elif self.visible:
+                top = geo.y + geo.height - self.cfg['height'] - self.cfg['bottom_margin']
+                width = dock_width(geo.width, len(self.buttons), self.has_separator, self.cfg)
+                left = geo.x + max(0, (geo.width - width) // 2)
+                inside = (left <= values.get('X', -1) <= left + width and
+                          top <= values.get('Y', -1) <= geo.y + geo.height)
+                if not inside and not near_edge and self.hide_timer is None:
+                    self.animate(False); self.visible = False
+        except (OSError, subprocess.SubprocessError, ValueError):
+            pass
+        return True
+
+    def delayed_show(self):
+        self.hide_timer = None
+        if self.cfg['autohide']:
+            self.animate(True); self.visible = True
+        return False
+
     def click(self, _gesture, _n, x, _y):
         for button, _image, info, nodes in self.buttons:
             alloc = button.get_allocation()
@@ -292,6 +411,8 @@ class Dock:
                 else:
                     try:
                         info.launch([], None)
+                        remember_recent(app_key(info), self.cfg['recent_limit'])
+                        self.recent_keys = load_recents()
                     except GLib.Error:
                         pass
                 self.refresh(); return
@@ -300,6 +421,9 @@ class Dock:
         start = self.progress; began = time.monotonic(); duration = max(.05, self.cfg['animation_ms'] / 1000)
         if self.anim:
             GLib.source_remove(self.anim)
+        if self.hide_timer:
+            GLib.source_remove(self.hide_timer)
+            self.hide_timer = None
         if target and not self.window.get_visible():
             self.window.set_visible(True)
         def tick():

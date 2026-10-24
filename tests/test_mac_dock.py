@@ -14,8 +14,10 @@ class MacDockConfigTests(unittest.TestCase):
         parser = configparser.ConfigParser()
         parser.read(ROOT / 'mac-dock/.config/mac-dock/config.ini')
         self.assertEqual(parser['dock'].getint('height'), 92)
-        self.assertEqual(parser['dock'].getint('icon-size'), 52)
+        self.assertEqual(parser['dock'].getint('tile-size'), 48)
         self.assertEqual(parser['dock'].getint('max-width-percent'), 90)
+        self.assertEqual(parser['dock'].getboolean('autohide'), False)
+        self.assertEqual(parser['dock'].getboolean('show-recents'), True)
         apps = [item.strip() for item in parser['pinned']['apps'].split(',')]
         self.assertIn('alacritty', apps)
         self.assertIn('google-chrome', apps)
@@ -26,10 +28,13 @@ class MacDockConfigTests(unittest.TestCase):
             self.assertTrue(Path(ROOT / path).stat().st_mode & 0o111)
 
     def test_width_tracks_items_and_clamps_to_monitor(self):
-        cfg = {'frame_padding': 16, 'icon_size': 52, 'item_gap': 10, 'max_width_percent': 90}
+        cfg = {'frame_padding': 16, 'icon_size': 52, 'item_gap': 10, 'separator_gap': 18, 'max_width_percent': 90}
         width = MODULE['dock_width']
         self.assertLess(width(1920, 3, False, cfg), width(1920, 9, False, cfg))
         self.assertEqual(width(1920, 100, True, cfg), int(1920 * .9))
+        self.assertEqual(MODULE['dock_content_width'](8, True, cfg), 514)
+        self.assertFalse(MODULE['dock_overflows'](1920, 8, True, cfg))
+        self.assertTrue(MODULE['dock_overflows'](500, 8, True, cfg))
 
 
 if __name__ == '__main__':

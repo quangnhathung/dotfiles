@@ -494,7 +494,7 @@ Khi chỉ sửa một thành phần trong phiên đã hoạt động, dùng lệ
 | ----------- | --------------------------------------------- | --------------------------------------------------------------- |
 | sxhkd       | `pkill -USR1 -u "$(id -u)" -x sxhkd`          | Daemon đang chạy                                                |
 | Polybar     | `~/.config/polybar/launch.sh`                 | Khởi động lại island và để ẩn                                   |
-| Mac Dock    | `~/.local/bin/mac-dock-toggle --status`       | Dock GTK khởi động ẩn; `Super + D` để hiện/ẩn                   |
+| Mac Dock    | `~/.local/bin/mac-dock-toggle --status`       | Dock GTK hiển thị mặc định; chỉ scroll khi nội dung vượt 90%; `Super + D` để hiện/ẩn |
 | Dunst       | `dunstctl reload ~/.config/dunst/dunstrc`     | Dunst đang sở hữu notification service                          |
 | Picom fork  | `pkill -USR1 -u "$(id -u)" -x picom`          | Tiến trình đang chạy với config này; kiểm tra diagnostics trước |
 | Radial menu | `radial-menu-toggle --stop`, sau đó `--start` | Dùng đường dẫn đầy đủ dưới `~/.local/bin` nếu chưa có PATH      |

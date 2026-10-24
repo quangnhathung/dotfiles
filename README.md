@@ -110,7 +110,7 @@ Các thành phần chính:
 | `mpv/`       | mpv: HW decode vaapi, profile gpu-hq, OSD Catppuccin                                   |
 | `picom/`     | Picom: backend glx, shadow, animation zoom, corner radius 13px                         |
 | `polybar/`   | Polybar: Mocha Glass island, rộng 78%, cao 44px, bo góc 16px, 14 module files          |
-| `mac-dock/`  | GTK4/X11 Dock: icon ghim, ứng dụng đang chạy, hover zoom và `Super + D`                |
+| `mac-dock/`  | GTK4/X11 Dock kiểu macOS: tự co giãn, scroll chỉ khi vượt 90%, recent/running apps, hover zoom và `Super + D` |
 | `rofi/`      | 3 cấu hình: app launcher (drun), powermenu (grid), chrome-menu                         |
 | `sxhkd/`     | Tất cả phím tắt: di chuyển cửa sổ, media keys, workspace                               |
 | `thunar/`    | Thunar: hiện hidden files, Icon View, custom action "Open Terminal Here"               |
