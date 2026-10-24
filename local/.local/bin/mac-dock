@@ -63,6 +63,10 @@ def load_config():
         'background': get('background', 'rgba(30,30,46,.78)'),
         'foreground': get('foreground', '#CDD6F4'),
         'accent': get('accent', '#B4BEFE'),
+        'window_opacity': float(get('window-opacity', '1.0')),
+        'blur': getbool('blur', True),
+        'blur_strength': getint('blur-strength', 5),
+        'shadow': getbool('shadow', False),
         'pinned': [x.strip() for x in pinned.split(',') if x.strip()],
     }
 
@@ -104,12 +108,31 @@ def app_catalog():
     return result
 
 
+def resolve_pinned(key, catalog):
+    """Resolve a pinned key, including stable name:<desktop Name> aliases."""
+    normalized = key.casefold()
+    if normalized.startswith('name:'):
+        wanted = normalized[5:].strip()
+        candidates = []
+        seen = set()
+        for info in catalog.values():
+            if id(info) in seen or str(info.get_name() or '').casefold() != wanted:
+                continue
+            seen.add(id(info))
+            filename = str(info.get_filename() or '')
+            candidates.append((0 if filename.startswith(str(Path.home()) + '/') else 1, filename, info))
+        return sorted(candidates, key=lambda item: (item[0], item[1]))[0][2] if candidates else None
+    return catalog.get(normalized) or catalog.get(normalized.split('.')[-1])
+
+
 def windows():
     try:
         state = json.loads(subprocess.check_output(['bspc', 'wm', '-d'], text=True, timeout=1.5))
     except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
         return {}
     out = {}
+    history = [item.get('nodeId') for item in reversed(state.get('focusHistory', [])) if item.get('nodeId')]
+    focus_order = {int(node_id): index for index, node_id in enumerate(history)}
 
     def visit(node, desktop='?'):
         if not node:
@@ -118,14 +141,32 @@ def windows():
         if client:
             klass = (client.get('className') or client.get('instanceName') or '').casefold()
             if klass:
-                out.setdefault(klass, []).append({'id': node.get('id'), 'hidden': node.get('hidden', False), 'desktop': desktop})
+                node_id = node.get('id')
+                out.setdefault(klass, []).append({
+                    'id': node_id,
+                    'hidden': node.get('hidden', False),
+                    'desktop': desktop,
+                    'title': window_title(node_id),
+                    'focus_order': focus_order.get(int(node_id or 0), 10**9),
+                })
         visit(node.get('firstChild'), desktop)
         visit(node.get('secondChild'), desktop)
 
     for monitor in state.get('monitors', []):
         for desktop in monitor.get('desktops', []):
             visit(desktop.get('root'), desktop.get('name', '?'))
+    for nodes in out.values():
+        nodes.sort(key=lambda item: (item['focus_order'], item['desktop'], item['id'] or 0))
     return out
+
+
+def window_title(node_id):
+    if not node_id:
+        return ''
+    try:
+        return subprocess.check_output(['xdotool', 'getwindowname', hex(int(node_id))], text=True, timeout=.25).strip()
+    except (OSError, subprocess.SubprocessError):
+        return ''
 
 
 def focus(node):
@@ -134,6 +175,8 @@ def focus(node):
     node_id = hex(int(node['id']))
     if node.get('hidden'):
         subprocess.run(['bspc', 'node', node_id, '-g', 'hidden=off'], check=False)
+    if node.get('desktop') and node.get('desktop') != '?':
+        subprocess.run(['bspc', 'desktop', '--focus', node['desktop']], check=False)
     result = subprocess.run(['bspc', 'node', node_id, '-f'], check=False)
     if result.returncode == 0:
         subprocess.run(['xdotool', 'windowfocus', node_id], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
@@ -182,6 +225,7 @@ class Dock:
         self.hide_timer = None
         self.recent_keys = load_recents()
         self.edge_timer = None
+        self.popover = None
 
     def do_activate(self):
         if self.window is not None:
@@ -191,7 +235,7 @@ class Dock:
         self.window.set_decorated(False)
         self.window.set_resizable(False)
         self.window.set_focusable(False)
-        self.window.set_opacity(0.98)
+        self.window.set_opacity(self.cfg['window_opacity'])
         self.box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
         self.content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=self.cfg['item_gap'])
         self.scroller = Gtk.ScrolledWindow()
@@ -205,13 +249,13 @@ class Dock:
         css = Gtk.CssProvider()
         css.load_from_data(f"""
             window {{ background-color: transparent; box-shadow: none; }}
-            .dock {{ background-color: {self.cfg['background']}; border: 0; border-radius: 26px; box-shadow: none; padding: 10px {self.cfg['frame_padding']}px; }}
+            .dock {{ background-color: {self.cfg['background']}; border: 0; border-radius: 22px; box-shadow: none; padding: 6px {self.cfg['frame_padding']}px; }}
             scrolledwindow, viewport {{ background-color: transparent; border: 0; padding: 0; margin: 0; }}
-            button {{ background-color: transparent; background-image: none; border: 0; box-shadow: none; outline: none; padding: 0; min-width: {self.cfg['icon_size']}px; min-height: 58px; }}
+            button {{ background-color: transparent; background-image: none; border: 0; box-shadow: none; outline: none; padding: 0; min-width: {self.cfg['icon_size']}px; min-height: 54px; }}
             button:hover {{ background-color: transparent; background-image: none; border: 0; box-shadow: none; }}
             label {{ color: {self.cfg['foreground']}; }}
-            .indicator {{ color: {self.cfg['accent']}; font-size: 8px; min-height: 8px; }}
-            separator {{ background: rgba(205,214,244,.35); min-width: 1px; margin: 0; }}
+            .indicator {{ color: {self.cfg['accent']}; font-size: 7px; min-height: 6px; }}
+            separator {{ background: rgba(31,41,55,.28); min-width: 1px; margin: 0; }}
         """.encode())
         Gtk.StyleContext.add_provider_for_display(
             self.window.get_display(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
@@ -250,7 +294,7 @@ class Dock:
         entries = []
         seen = set()
         for key in self.cfg['pinned']:
-            info = self.catalog.get(key.casefold()) or self.catalog.get(key.split('.')[-1].casefold())
+            info = resolve_pinned(key, self.catalog)
             if info and id(info) not in seen:
                 entries.append((info, running.get(app_key(info), []), True))
                 seen.add(id(info))
@@ -273,9 +317,9 @@ class Dock:
         for info, nodes, pinned in entries:
             if not pinned and not separator_added and any(item[2] for item in entries):
                 separator_slot = Gtk.Box()
-                separator_slot.set_size_request(self.cfg['separator_gap'], self.cfg['icon_size'] + 10)
+                separator_slot.set_size_request(self.cfg['separator_gap'], self.cfg['icon_size'] + 6)
                 separator = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
-                separator.set_size_request(1, self.cfg['icon_size'] + 10)
+                separator.set_size_request(1, self.cfg['icon_size'] + 6)
                 separator.set_halign(Gtk.Align.CENTER)
                 separator_slot.append(separator)
                 self.content.append(separator_slot)
@@ -283,7 +327,7 @@ class Dock:
             button = Gtk.Button()
             button.set_tooltip_text(info.get_name() or app_key(info))
             button.set_focusable(False)
-            button.set_size_request(self.cfg['icon_size'], self.cfg['icon_size'] + 10)
+            button.set_size_request(self.cfg['icon_size'], self.cfg['icon_size'] + 6)
             column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
             column.set_halign(Gtk.Align.CENTER)
             column.set_valign(Gtk.Align.CENTER)
@@ -299,14 +343,14 @@ class Dock:
             column.append(icon_slot)
             indicator = Gtk.Label(label='●' if nodes else '')
             indicator.add_css_class('indicator')
-            indicator.set_size_request(self.cfg['icon_size'], 8)
+            indicator.set_size_request(self.cfg['icon_size'], 6)
             indicator.set_halign(Gtk.Align.CENTER)
             column.append(indicator)
             button.set_child(column)
             self.content.append(button)
             self.buttons.append((button, image, info, nodes))
         content_width = dock_content_width(len(self.buttons), self.has_separator, self.cfg)
-        self.content.set_size_request(content_width, self.cfg['icon_size'] + 10)
+        self.content.set_size_request(content_width, self.cfg['icon_size'] + 6)
         self.position()
 
     def monitor_geometry(self):
@@ -406,7 +450,10 @@ class Dock:
         for button, _image, info, nodes in self.buttons:
             alloc = button.get_allocation()
             if alloc.x <= x <= alloc.x + alloc.width:
-                if nodes:
+                if len(nodes) > 1:
+                    self.show_window_menu(button, nodes)
+                    return
+                elif nodes:
                     focus(nodes[0])
                 else:
                     try:
@@ -416,6 +463,43 @@ class Dock:
                     except GLib.Error:
                         pass
                 self.refresh(); return
+
+    def show_window_menu(self, anchor, nodes):
+        if self.popover is not None:
+            self.popover.popdown()
+        popover = Gtk.Popover()
+        popover.set_has_arrow(True)
+        popover.set_autohide(True)
+        popover.set_parent(anchor)
+        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        menu.set_margin_top(8); menu.set_margin_bottom(8)
+        menu.set_margin_start(8); menu.set_margin_end(8)
+        for index, node in enumerate(nodes, start=1):
+            title = node.get('title') or f"Window {index}"
+            desktop = node.get('desktop') or '?'
+            label = f"{title}  ·  {desktop}"
+            row = Gtk.Button(label=label)
+            row.set_halign(Gtk.Align.FILL)
+            row.set_tooltip_text(label)
+            row.connect('clicked', lambda _button, target=node: self.select_window(popover, target))
+            menu.append(row)
+        popover.set_child(menu)
+        css = Gtk.CssProvider()
+        css.load_from_data(f"""
+            popover, popover.background {{ background-color: rgba(255,255,255,.86); border: 1px solid rgba(31,41,55,.18); border-radius: 12px; padding: 0; }}
+            popover contents {{ background-color: transparent; padding: 0; }}
+            popover button {{ color: {self.cfg['foreground']}; background-color: transparent; border: 0; border-radius: 8px; padding: 7px 10px; }}
+            popover button:hover {{ background-color: rgba(37,99,235,.12); }}
+        """.encode())
+        Gtk.StyleContext.add_provider_for_display(self.window.get_display(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.popover = popover
+        popover.connect('closed', lambda *_: setattr(self, 'popover', None))
+        popover.popup()
+
+    def select_window(self, popover, node):
+        popover.popdown()
+        focus(node)
+        self.refresh()
 
     def animate(self, target):
         start = self.progress; began = time.monotonic(); duration = max(.05, self.cfg['animation_ms'] / 1000)

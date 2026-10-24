@@ -13,15 +13,35 @@ class MacDockConfigTests(unittest.TestCase):
     def test_config_has_expected_dock_shape_and_apps(self):
         parser = configparser.ConfigParser()
         parser.read(ROOT / 'mac-dock/.config/mac-dock/config.ini')
-        self.assertEqual(parser['dock'].getint('height'), 92)
+        self.assertEqual(parser['dock'].getint('height'), 72)
         self.assertEqual(parser['dock'].getint('tile-size'), 48)
         self.assertEqual(parser['dock'].getint('max-width-percent'), 90)
         self.assertEqual(parser['dock'].getboolean('autohide'), False)
         self.assertEqual(parser['dock'].getboolean('show-recents'), True)
+        self.assertAlmostEqual(parser['dock'].getfloat('window-opacity'), 1.0)
+        self.assertEqual(parser['dock'].getboolean('blur'), True)
+        self.assertEqual(parser['dock'].getboolean('shadow'), False)
+        self.assertAlmostEqual(parser['dock'].get('background').count('0.05'), 1)
         apps = [item.strip() for item in parser['pinned']['apps'].split(',')]
-        self.assertIn('alacritty', apps)
+        self.assertIn('name:Zalo', apps)
+        self.assertIn('name:GitHub', apps)
+        self.assertIn('name:GitLab', apps)
+        self.assertIn('name:YouTube', apps)
         self.assertIn('google-chrome', apps)
-        self.assertGreaterEqual(len(apps), 5)
+        self.assertIn('com.microsoft.VSCode', apps)
+        self.assertIn('codex-desktop', apps)
+        self.assertEqual(len(apps), 13)
+
+    def test_name_alias_resolves_chromium_clones(self):
+        class Info:
+            def __init__(self, name, filename): self.name, self.filename = name, filename
+            def get_name(self): return self.name
+            def get_filename(self): return self.filename
+        first = Info('YouTube', '/usr/share/applications/old.desktop')
+        user = Info('YouTube', str(Path.home() / '.local/share/applications/chrome-youtube.desktop'))
+        catalog = {'old': first, 'user': user}
+        self.assertIs(MODULE['resolve_pinned']('name:YouTube', catalog), user)
+        self.assertIsNone(MODULE['resolve_pinned']('name:Missing', catalog))
 
     def test_commands_are_executable(self):
         for path in ('local/.local/bin/mac-dock', 'local/.local/bin/mac-dock-toggle'):
