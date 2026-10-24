@@ -41,6 +41,7 @@ function yy() {
 alias vpn='sudo openvpn --config ~/Downloads/client11-hung.ovpn'
 alias youtubemp4='yt-dlp -f "bv*+ba/b" --merge-output-format mp4 -P ~/Videos '
 alias dockerStart='sudo systemctl start docker'
+alias dockerStop='sudo systemctl stop docker.service docker.socket'
 alias dockerStop='sudo systemctl stop docker.socket docker.service'
 alias clock='tty-clock -c -s -C 6'
 alias pixel7='prime-run $HOME/.local/share/android-sdk/emulator/emulator @Pixel_7 -gpu host -no-boot-anim > /dev/null 2>&1 &'

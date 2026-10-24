@@ -3,41 +3,41 @@
       xmlns:bookmark="http://www.freedesktop.org/standards/desktop-bookmarks"
       xmlns:mime="http://www.freedesktop.org/standards/shared-mime-info"
 >
-  <bookmark href="file:///home/quangnhathung/HungQuang_WorkSpace/Edumy/AIModule" added="2026-10-12T12:44:57.411110Z" modified="2026-10-12T12:44:57.411117Z" visited="2026-10-12T12:44:57.411112Z">
+  <bookmark href="file:///home/quangnhathung/Downloads" added="2026-10-20T03:49:45.525128Z" modified="2026-10-20T03:49:45.525132Z" visited="2026-10-20T03:49:45.525129Z">
     <info>
       <metadata owner="http://freedesktop.org">
         <bookmark:applications>
-          <bookmark:application name="gThumb" exec="&apos;org.gnome.gThumb %u&apos;" modified="2026-10-12T12:44:57.411114Z" count="1"/>
+          <bookmark:application name="gThumb" exec="&apos;org.gnome.gThumb %u&apos;" modified="2026-10-20T03:49:45.525131Z" count="1"/>
         </bookmark:applications>
         <bookmark:private/>
       </metadata>
     </info>
   </bookmark>
-  <bookmark href="file:///home/quangnhathung/Downloads" added="2026-10-12T12:44:57.411120Z" modified="2026-10-12T12:44:57.411126Z" visited="2026-10-12T12:44:57.411120Z">
+  <bookmark href="file:///home/quangnhathung/HungQuang_WorkSpace/Edumy/AIModule" added="2026-10-20T03:49:45.525134Z" modified="2026-10-20T03:49:45.525138Z" visited="2026-10-20T03:49:45.525134Z">
     <info>
       <metadata owner="http://freedesktop.org">
         <bookmark:applications>
-          <bookmark:application name="gThumb" exec="&apos;org.gnome.gThumb %u&apos;" modified="2026-10-12T12:44:57.411121Z" count="1"/>
+          <bookmark:application name="gThumb" exec="&apos;org.gnome.gThumb %u&apos;" modified="2026-10-20T03:49:45.525135Z" count="1"/>
         </bookmark:applications>
         <bookmark:private/>
       </metadata>
     </info>
   </bookmark>
-  <bookmark href="file:///home/quangnhathung/images/Screenshots" added="2026-10-12T12:44:57.411128Z" modified="2026-10-12T12:44:57.411134Z" visited="2026-10-12T12:44:57.411129Z">
+  <bookmark href="file:///home/quangnhathung/images/Screenshots" added="2026-10-20T03:49:45.525139Z" modified="2026-10-20T03:49:45.525140Z" visited="2026-10-20T03:49:45.525139Z">
     <info>
       <metadata owner="http://freedesktop.org">
         <bookmark:applications>
-          <bookmark:application name="gThumb" exec="&apos;org.gnome.gThumb %u&apos;" modified="2026-10-12T12:44:57.411130Z" count="1"/>
+          <bookmark:application name="gThumb" exec="&apos;org.gnome.gThumb %u&apos;" modified="2026-10-20T03:49:45.525140Z" count="1"/>
         </bookmark:applications>
         <bookmark:private/>
       </metadata>
     </info>
   </bookmark>
-  <bookmark href="file:///home/quangnhathung/images/Wallpapers" added="2026-10-12T12:44:57.411139Z" modified="2026-10-12T12:44:57.411143Z" visited="2026-10-12T12:44:57.411139Z">
+  <bookmark href="file:///home/quangnhathung/images/Wallpapers" added="2026-10-20T03:49:45.525143Z" modified="2026-10-20T03:49:45.525145Z" visited="2026-10-20T03:49:45.525144Z">
     <info>
       <metadata owner="http://freedesktop.org">
         <bookmark:applications>
-          <bookmark:application name="gThumb" exec="&apos;org.gnome.gThumb %u&apos;" modified="2026-10-12T12:44:57.411141Z" count="1"/>
+          <bookmark:application name="gThumb" exec="&apos;org.gnome.gThumb %u&apos;" modified="2026-10-20T03:49:45.525144Z" count="1"/>
         </bookmark:applications>
         <bookmark:private/>
       </metadata>
