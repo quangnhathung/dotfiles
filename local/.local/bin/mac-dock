@@ -1,0 +1,382 @@
+#!/usr/bin/env /usr/bin/python
+"""Small GTK4/X11 macOS-style dock for bspwm."""
+import configparser
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import subprocess
+import sys
+import time
+
+import gi
+gi.require_version('Gtk', '4.0')
+gi.require_version('GdkX11', '4.0')
+from gi.repository import Gtk, Gdk, GdkX11, Gio, GLib
+
+try:
+    import cairo  # noqa: F401 - validates the runtime dependency
+except ImportError:
+    cairo = None
+
+
+ROOT = Path(__file__).resolve().parents[3]
+CONFIG_PATH = Path(os.environ.get('XDG_CONFIG_HOME', Path.home() / '.config')) / 'mac-dock' / 'config.ini'
+if not CONFIG_PATH.exists():
+    CONFIG_PATH = ROOT / 'mac-dock/.config/mac-dock/config.ini'
+RUNTIME = Path(os.environ.get('XDG_RUNTIME_DIR', f'/tmp/mac-dock-{os.getuid()}'))
+SOCKET = RUNTIME / 'mac-dock.sock'
+LOCK = RUNTIME / 'daemon.lock'
+
+
+def load_config():
+    parser = configparser.ConfigParser()
+    parser.read(CONFIG_PATH)
+    dock = parser['dock'] if parser.has_section('dock') else {}
+    pinned = parser['pinned'].get('apps', '') if parser.has_section('pinned') else ''
+    getint = lambda key, default: dock.getint(key, fallback=default) if hasattr(dock, 'getint') else default
+    get = lambda key, default: dock.get(key, fallback=default) if hasattr(dock, 'get') else default
+    return {
+        'height': getint('height', 92),
+        'bottom_margin': getint('bottom-margin', 18),
+        'frame_padding': getint('frame-padding', 16),
+        'item_gap': getint('item-gap', 10),
+        'separator_gap': getint('separator-gap', 18),
+        'max_width_percent': getint('max-width-percent', 90),
+        'icon_size': getint('icon-size', 52),
+        'zoom_size': getint('zoom-size', 68),
+        'animation_ms': getint('animation-ms', 260),
+        'background': get('background', 'rgba(30,30,46,.78)'),
+        'foreground': get('foreground', '#CDD6F4'),
+        'accent': get('accent', '#B4BEFE'),
+        'pinned': [x.strip() for x in pinned.split(',') if x.strip()],
+    }
+
+
+def runtime_init():
+    RUNTIME.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(RUNTIME, 0o700)
+
+
+def app_key(info):
+    values = [info.get_startup_wm_class(), info.get_id(), info.get_executable(), info.get_name()]
+    return next((str(x).removesuffix('.desktop').casefold() for x in values if x), '')
+
+
+def app_catalog():
+    result = {}
+    for info in Gio.AppInfo.get_all():
+        if not isinstance(info, Gio.DesktopAppInfo) or not info.should_show():
+            continue
+        keys = {app_key(info), str(info.get_id() or '').removesuffix('.desktop').casefold(),
+                str(info.get_name() or '').casefold()}
+        for key in keys:
+            if key:
+                result.setdefault(key, info)
+    return result
+
+
+def windows():
+    try:
+        state = json.loads(subprocess.check_output(['bspc', 'wm', '-d'], text=True, timeout=1.5))
+    except (OSError, subprocess.SubprocessError, json.JSONDecodeError):
+        return {}
+    out = {}
+
+    def visit(node, desktop='?'):
+        if not node:
+            return
+        client = node.get('client')
+        if client:
+            klass = (client.get('className') or client.get('instanceName') or '').casefold()
+            if klass:
+                out.setdefault(klass, []).append({'id': node.get('id'), 'hidden': node.get('hidden', False), 'desktop': desktop})
+        visit(node.get('firstChild'), desktop)
+        visit(node.get('secondChild'), desktop)
+
+    for monitor in state.get('monitors', []):
+        for desktop in monitor.get('desktops', []):
+            visit(desktop.get('root'), desktop.get('name', '?'))
+    return out
+
+
+def focus(node):
+    if not node or not node.get('id'):
+        return False
+    node_id = hex(int(node['id']))
+    if node.get('hidden'):
+        subprocess.run(['bspc', 'node', node_id, '-g', 'hidden=off'], check=False)
+    result = subprocess.run(['bspc', 'node', node_id, '-f'], check=False)
+    if result.returncode == 0:
+        subprocess.run(['xdotool', 'windowfocus', node_id], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    return result.returncode == 0
+
+
+def dock_width(monitor_width, item_count, has_separator, cfg):
+    """Return the intrinsic width, clamped for a usable horizontal scroller."""
+    slots = item_count + (1 if has_separator else 0)
+    content_width = max(cfg['icon_size'], slots * cfg['icon_size'] + max(0, slots - 1) * cfg['item_gap'])
+    width = 2 * cfg['frame_padding'] + content_width
+    maximum = int(monitor_width * cfg['max_width_percent'] / 100)
+    return min(maximum, max(width, 2 * cfg['frame_padding'] + cfg['icon_size']))
+
+
+class Dock:
+    def __init__(self):
+        self.cfg = load_config()
+        self.catalog = app_catalog()
+        self.items = []
+        self.buttons = []
+        self.visible = False
+        self.anim = None
+        self.progress = 0.0
+        self.window = None
+        self.box = None
+        self.content = None
+        self.scroller = None
+        self.socket = None
+        self.loop = None
+        self.lock = None
+        self.has_separator = False
+
+    def do_activate(self):
+        if self.window is not None:
+            return
+        self.window = Gtk.Window()
+        self.window.set_title('MacDock')
+        self.window.set_decorated(False)
+        self.window.set_resizable(False)
+        self.window.set_focusable(False)
+        self.window.set_opacity(0.98)
+        self.box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL)
+        self.box.set_margin_start(self.cfg['frame_padding']); self.box.set_margin_end(self.cfg['frame_padding'])
+        self.box.set_margin_top(10); self.box.set_margin_bottom(10)
+        self.content = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=self.cfg['item_gap'])
+        self.scroller = Gtk.ScrolledWindow()
+        self.scroller.set_hexpand(True)
+        self.scroller.set_vexpand(False)
+        self.scroller.set_policy(Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.NEVER)
+        self.scroller.set_has_frame(False)
+        self.scroller.set_child(self.content)
+        self.box.append(self.scroller)
+        self.window.set_child(self.box)
+        css = Gtk.CssProvider()
+        css.load_from_data(f"""
+            window {{ background: transparent; }}
+            .dock {{ background-color: {self.cfg['background']}; border: 0; border-radius: 26px; box-shadow: 0 8px 24px rgba(0,0,0,.30); }}
+            scrolledwindow, viewport {{ background-color: transparent; border: 0; }}
+            button {{ background-color: transparent; background-image: none; border: 0; box-shadow: none; outline: none; padding: 0; min-width: 52px; min-height: 60px; }}
+            button:hover {{ background-color: transparent; background-image: none; border: 0; box-shadow: none; }}
+            label {{ color: {self.cfg['foreground']}; }}
+            .indicator {{ color: {self.cfg['accent']}; font-size: 8px; min-height: 8px; }}
+            separator {{ background: rgba(205,214,244,.35); min-width: 1px; margin: 8px 4px; }}
+        """.encode())
+        Gtk.StyleContext.add_provider_for_display(
+            self.window.get_display(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.box.add_css_class('dock')
+        controller = Gtk.EventControllerMotion()
+        controller.connect('motion', self.motion)
+        controller.connect('leave', lambda *_: self.reset_zoom())
+        self.box.add_controller(controller)
+        click = Gtk.GestureClick()
+        click.connect('pressed', self.click)
+        self.box.add_controller(click)
+        self.window.connect('close-request', lambda *_: True)
+        self.window.realize()
+        self.refresh()
+        self.window.set_visible(False)
+
+    def refresh(self):
+        if self.box is None:
+            return
+        child = self.content.get_first_child()
+        while child is not None:
+            next_child = child.get_next_sibling()
+            self.content.remove(child)
+            child = next_child
+        self.buttons.clear()
+        self.has_separator = False
+        running = windows()
+        entries = []
+        seen = set()
+        for key in self.cfg['pinned']:
+            info = self.catalog.get(key.casefold()) or self.catalog.get(key.split('.')[-1].casefold())
+            if info and id(info) not in seen:
+                entries.append((info, running.get(app_key(info), []), True))
+                seen.add(id(info))
+        for key, nodes in running.items():
+            if any(app_key(info) == key for info, _, _ in entries):
+                continue
+            info = self.catalog.get(key)
+            if info:
+                entries.append((info, nodes, False))
+        self.items = entries
+        separator_added = False
+        for info, nodes, pinned in entries:
+            if not pinned and not separator_added and any(item[2] for item in entries):
+                separator = Gtk.Separator(orientation=Gtk.Orientation.VERTICAL)
+                self.content.append(separator)
+                self.has_separator = separator_added = True
+            button = Gtk.Button()
+            button.set_tooltip_text(info.get_name() or app_key(info))
+            button.set_focusable(False)
+            button.set_size_request(self.cfg['icon_size'], self.cfg['icon_size'] + 10)
+            column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+            image = Gtk.Image.new_from_gicon(info.get_icon() or Gio.ThemedIcon.new('application-x-executable'))
+            image.set_pixel_size(self.cfg['icon_size'])
+            column.append(image)
+            indicator = Gtk.Label(label='●' if nodes else '')
+            indicator.add_css_class('indicator')
+            column.append(indicator)
+            button.set_child(column)
+            self.content.append(button)
+            self.buttons.append((button, image, info, nodes))
+        slots = len(self.buttons) + (1 if self.has_separator else 0)
+        content_width = max(self.cfg['icon_size'], slots * self.cfg['icon_size'] + max(0, slots - 1) * self.cfg['item_gap'])
+        self.content.set_size_request(content_width, self.cfg['icon_size'] + 10)
+        self.position()
+
+    def monitor_geometry(self):
+        display = self.window.get_display()
+        monitor = display.get_monitors().get_item(0)
+        try:
+            name = subprocess.check_output(['bspc', 'query', '-M', '-m', 'focused', '--names'], text=True, timeout=.5).strip()
+            for i in range(display.get_monitors().get_n_items()):
+                candidate = display.get_monitors().get_item(i)
+                if candidate.get_connector() == name:
+                    monitor = candidate; break
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return monitor.get_geometry()
+
+    def position(self):
+        if not self.window:
+            return
+        geo = self.monitor_geometry()
+        width = dock_width(geo.width, len(self.buttons), self.has_separator, self.cfg)
+        self.window.set_default_size(width, self.cfg['height'])
+        self.window.get_surface()
+        self.window.realize()
+        xid = self.window.get_surface().get_xid()
+        shown_y = geo.y + geo.height - self.cfg['height'] - self.cfg['bottom_margin']
+        hidden_y = geo.y + geo.height + 4
+        x = geo.x + max(0, (geo.width - width) // 2)
+        y = round(hidden_y + (shown_y - hidden_y) * self.progress)
+        self._move_raise(xid, x, y)
+
+    def _move_raise(self, xid, x, y):
+        subprocess.run(['xdotool', 'windowmove', str(xid), str(x), str(y)],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        subprocess.run(['xdotool', 'windowraise', str(xid)],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+    def motion(self, _controller, x, _y):
+        for button, image, _info, _nodes in self.buttons:
+            alloc = button.get_allocation()
+            center = alloc.x + alloc.width / 2
+            distance = abs(x - center)
+            factor = max(0.0, 1.0 - distance / 110.0)
+            image.set_pixel_size(round(self.cfg['icon_size'] + (self.cfg['zoom_size'] - self.cfg['icon_size']) * factor))
+
+    def reset_zoom(self):
+        for _button, image, _info, _nodes in self.buttons:
+            image.set_pixel_size(self.cfg['icon_size'])
+
+    def click(self, _gesture, _n, x, _y):
+        for button, _image, info, nodes in self.buttons:
+            alloc = button.get_allocation()
+            if alloc.x <= x <= alloc.x + alloc.width:
+                if nodes:
+                    focus(nodes[0])
+                else:
+                    try:
+                        info.launch([], None)
+                    except GLib.Error:
+                        pass
+                self.refresh(); return
+
+    def animate(self, target):
+        start = self.progress; began = time.monotonic(); duration = max(.05, self.cfg['animation_ms'] / 1000)
+        if self.anim:
+            GLib.source_remove(self.anim)
+        if target and not self.window.get_visible():
+            self.window.set_visible(True)
+        def tick():
+            elapsed = min(1.0, (time.monotonic() - began) / duration)
+            eased = 1 - (1 - elapsed) ** 3
+            self.progress = start + (target - start) * eased
+            self.position()
+            if elapsed >= 1:
+                self.anim = None
+                if not target: self.window.set_visible(False)
+                return False
+            return True
+        self.anim = GLib.timeout_add(16, tick)
+
+    def command(self, value):
+        if value == b'T': self.animate(not self.visible); self.visible = not self.visible
+        elif value == b'S': self.animate(True); self.visible = True
+        elif value == b'H': self.animate(False); self.visible = False
+        elif value == b'R': self.refresh()
+        elif value == b'Q' and self.loop is not None: self.loop.quit()
+        elif value == b'P': return b'READY\n'
+        return b'OK\n'
+
+    def serve(self):
+        runtime_init()
+        if LOCK.exists():
+            try:
+                import fcntl
+                self.lock = LOCK.open('w'); fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except (OSError, BlockingIOError):
+                return False
+        else:
+            self.lock = LOCK.open('w')
+        if SOCKET.exists(): SOCKET.unlink()
+        self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.socket.bind(str(SOCKET)); os.chmod(SOCKET, 0o600); self.socket.listen(8); self.socket.setblocking(False)
+        GLib.io_add_watch(self.socket.fileno(), GLib.IO_IN, self.on_request)
+        return True
+
+    def on_request(self, _fd, _condition):
+        try:
+            conn, _ = self.socket.accept(); value = conn.recv(1); conn.sendall(self.command(value)); conn.close()
+        except OSError:
+            pass
+        return True
+
+    def shutdown(self):
+        if self.socket: self.socket.close()
+        SOCKET.unlink(missing_ok=True); LOCK.unlink(missing_ok=True)
+        if self.lock:
+            self.lock.close()
+            self.lock = None
+
+
+def daemon():
+    Gtk.init()
+    app = Dock()
+    app.do_activate()
+    if not app.serve():
+        return
+    app.loop = GLib.MainLoop()
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, app.loop.quit)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, app.loop.quit)
+    try:
+        app.loop.run()
+    finally:
+        app.shutdown()
+
+
+def check():
+    print('GTK4/Cairo/X11 runtime: OK' if cairo else 'GTK4 runtime: OK; cairo missing')
+    print(f'config: {CONFIG_PATH}')
+    print(f'pinned: {len(load_config()["pinned"])}')
+    return 0
+
+
+if __name__ == '__main__':
+    if '--check' in sys.argv: raise SystemExit(check())
+    if '--daemon' in sys.argv: daemon()
+    else: raise SystemExit('Use mac-dock-toggle to control the daemon.')

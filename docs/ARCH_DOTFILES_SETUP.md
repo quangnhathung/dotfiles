@@ -315,7 +315,7 @@ Chạy bằng tài khoản thường. Bộ lọc dùng thống nhất cho dry-ru
 
 ```bash
 repo_root="$HOME/dotfiles"
-core_packages=(alacritty bspwm dunst fcitx5 local picom polybar rofi sxhkd)
+core_packages=(alacritty bspwm dunst fcitx5 local mac-dock picom polybar rofi sxhkd)
 app_packages=(btop fastfetch gthumb kew mpv thunar tmux xfce4)
 stow_options=(
   --no-folding
@@ -494,6 +494,7 @@ Khi chỉ sửa một thành phần trong phiên đã hoạt động, dùng lệ
 | ----------- | --------------------------------------------- | --------------------------------------------------------------- |
 | sxhkd       | `pkill -USR1 -u "$(id -u)" -x sxhkd`          | Daemon đang chạy                                                |
 | Polybar     | `~/.config/polybar/launch.sh`                 | Khởi động lại island và để ẩn                                   |
+| Mac Dock    | `~/.local/bin/mac-dock-toggle --status`       | Dock GTK khởi động ẩn; `Super + D` để hiện/ẩn                   |
 | Dunst       | `dunstctl reload ~/.config/dunst/dunstrc`     | Dunst đang sở hữu notification service                          |
 | Picom fork  | `pkill -USR1 -u "$(id -u)" -x picom`          | Tiến trình đang chạy với config này; kiểm tra diagnostics trước |
 | Radial menu | `radial-menu-toggle --stop`, sau đó `--start` | Dùng đường dẫn đầy đủ dưới `~/.local/bin` nếu chưa có PATH      |
@@ -527,6 +528,7 @@ Kết quả mong đợi: X11 có `DISPLAY`, bspwm liệt kê **I đến IX**, c�
 | --------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | Terminal        | Super + Enter                                                                           | Alacritty mở được                                                                    |
 | Launcher        | Super + Space                                                                           | Rofi có theme và ảnh nền                                                             |
+| Mac Dock        | Super + D                                                                               | Dock GTK trượt lên/xuống, icon ghim và ứng dụng đang chạy                             |
 | Window switcher | Alt + Tab                                                                               | Radial hiện nhanh, chọn được cửa sổ, đóng xong trả input/focus                       |
 | Workspace       | Super + 1…9                                                                             | Chuyển đúng workspace                                                                |
 | Đóng cửa sổ     | Super + W                                                                               | Đóng cửa sổ thử; Super + Shift + W là kill                                           |

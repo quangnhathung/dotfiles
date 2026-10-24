@@ -15,6 +15,10 @@ alt + ~Tab
 super + space
     pgrep -x rofi >/dev/null && killall rofi || rofi -show drun -theme ~/.config/rofi/config.rasi
 
+# macOS-style application dock
+super + d
+	~/.local/bin/mac-dock-toggle --toggle
+
 # make sxhkd reload its configuration file:
 super + Escape
 	pkill -USR1 -x sxhkd

@@ -25,6 +25,7 @@ Các thành phần chính:
 | **bspwm**     | Window manager dạng tiling, nhẹ, nhanh                     |
 | **sxhkd**     | Trình lắng nghe phím tắt, huy động lệnh                    |
 | **Polybar**   | Thanh trạng thái dạng "Dynamic Island"                     |
+| **Mac Dock**  | Dock GTK nổi ở đáy, icon ghim và ứng dụng đang chạy         |
 | **Rofi**      | Trình khởi động ứng dụng, chuyển đổi cửa sổ, và menu nguồn |
 | **Alacritty** | Trình giả lập terminal (GPU-accelerated)                   |
 | **Picom**     | Trình Composite (hỗ trợ animation)                         |
@@ -109,6 +110,7 @@ Các thành phần chính:
 | `mpv/`       | mpv: HW decode vaapi, profile gpu-hq, OSD Catppuccin                                   |
 | `picom/`     | Picom: backend glx, shadow, animation zoom, corner radius 13px                         |
 | `polybar/`   | Polybar: Mocha Glass island, rộng 78%, cao 44px, bo góc 16px, 14 module files          |
+| `mac-dock/`  | GTK4/X11 Dock: icon ghim, ứng dụng đang chạy, hover zoom và `Super + D`                |
 | `rofi/`      | 3 cấu hình: app launcher (drun), powermenu (grid), chrome-menu                         |
 | `sxhkd/`     | Tất cả phím tắt: di chuyển cửa sổ, media keys, workspace                               |
 | `thunar/`    | Thunar: hiện hidden files, Icon View, custom action "Open Terminal Here"               |
@@ -281,6 +283,7 @@ nền. Lỗi khởi động nền nằm trong `$XDG_RUNTIME_DIR/radial-menu-daem
 | ------------------------------------------------ | ----------------------------------- |
 | `Super + Enter`                                  | Mở terminal (Alacritty)             |
 | `Super + Space`                                  | Rofi app launcher                   |
+| `Super + D`                                      | Hiện/ẩn Mac Dock                   |
 | `Alt + Tab`                                      | Radial window switcher              |
 | `Super + G`                                      | Chuyển đổi cửa sổ (Rofi)            |
 | `Super + w`                                      | Đóng cửa sổ                         |
