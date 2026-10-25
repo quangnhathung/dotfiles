@@ -52,6 +52,16 @@ class MacDockConfigTests(unittest.TestCase):
         for path in ('local/.local/bin/mac-dock', 'local/.local/bin/mac-dock-toggle'):
             self.assertTrue(Path(ROOT / path).stat().st_mode & 0o111)
 
+    def test_application_name_tooltips_are_disabled(self):
+        source = (ROOT / 'local/.local/bin/mac-dock').read_text()
+        self.assertNotIn('set_tooltip_text', source)
+        self.assertIn('set_has_tooltip(False)', source)
+
+    def test_window_wheel_ids_preserve_app_windows(self):
+        self.assertEqual(MODULE['window_wheel_ids']([
+            {'id': 101}, {'id': 202}, {'id': None}, {'title': 'missing'}
+        ]), [101, 202])
+
     def test_width_tracks_items_and_clamps_to_monitor(self):
         cfg = {'frame_padding': 16, 'icon_size': 52, 'item_gap': 10, 'separator_gap': 18, 'max_width_percent': 90}
         width = MODULE['dock_width']
@@ -105,6 +115,20 @@ class MacDockConfigTests(unittest.TestCase):
         chrome = MODULE['nodes_for_info'](Info('google-chrome', 'google-chrome'), running)
         self.assertEqual([node['id'] for node in youtube], [101])
         self.assertEqual([node['id'] for node in chrome], [202])
+
+    def test_missing_startup_identity_uses_fallback_keys(self):
+        running = {
+            'thunar': [{'id': 101, 'keys': ('thunar', 'thunar')}],
+            'google-chrome': [{'id': 202, 'keys': ('google-chrome', 'google-chrome')}],
+        }
+
+        class Info:
+            def get_startup_wm_class(self): return ''
+            def get_id(self): return 'google-chrome'
+            def get_executable(self): return ''
+            def get_name(self): return 'Google Chrome'
+
+        self.assertEqual([node['id'] for node in MODULE['nodes_for_info'](Info(), running)], [202])
 
 
 if __name__ == '__main__':

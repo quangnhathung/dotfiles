@@ -81,10 +81,18 @@ def window_title(item):
     return item.app
 
 
-def snapshot_windows():
+def filter_window_items(items, allowed_ids=None):
+    if allowed_ids is None:
+        return items
+    allowed = {int(value) for value in allowed_ids}
+    return [item for item in items if item.id in allowed]
+
+
+def snapshot_windows(allowed_ids=None):
     from dataclasses import replace
     state = json.loads(subprocess.check_output(['bspc', 'wm', '-d'], text=True, timeout=2))
     items, current = ordered_windows(state)
+    items = filter_window_items(items, allowed_ids)
     return [replace(item, title=window_title(item)) for item in items], current
 
 
@@ -773,7 +781,7 @@ def serve(runtime):
                 loop.quit()
                 return False
 
-            def open_menu(client, command):
+            def open_menu(client, command, allowed_ids=None):
                 nonlocal active
                 with (runtime / 'radial-menu.lock').open('w') as overlay_lock:
                     try:
@@ -786,7 +794,10 @@ def serve(runtime):
                     previous = None
                     started = time.perf_counter()
                     try:
-                        items, previous = snapshot_windows()
+                        items, previous = snapshot_windows(allowed_ids)
+                        if not items:
+                            reply(client, b'EMPTY\n')
+                            return False
                         args = SimpleNamespace(hold=False, dry_run=False, sxhkd=command == b'S')
 
                         def mapped_reply():
@@ -821,7 +832,7 @@ def serve(runtime):
                     return True
                 client.settimeout(0.2)
                 try:
-                    command = client.recv(1)
+                    command = client.recv(8192)
                     if command == b'P':
                         reply(client, b'READY\n')
                     elif command == b'Q':
@@ -835,6 +846,23 @@ def serve(runtime):
                             return True
                         active = True
                         GLib.idle_add(open_menu, client, command)
+                    elif command.startswith(b'W'):
+                        try:
+                            values = json.loads(command[1:].decode())
+                            if (not isinstance(values, list) or not values or len(values) > 256 or
+                                    any(isinstance(value, bool) or not isinstance(value, int) or value <= 0 for value in values)):
+                                raise ValueError
+                            allowed_ids = set(values)
+                        except (ValueError, TypeError, json.JSONDecodeError, UnicodeDecodeError):
+                            reply(client, b'ERROR\n')
+                            return True
+                        if active:
+                            if 'close' in control:
+                                control['close']()
+                            reply(client, b'OK\n')
+                            return True
+                        active = True
+                        GLib.idle_add(open_menu, client, b'W', allowed_ids)
                     else:
                         reply(client, b'ERROR\n')
                 except OSError:

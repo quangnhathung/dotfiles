@@ -114,16 +114,17 @@ def nodes_for_info(info, running):
     startup_key = normalize_key(info.get_startup_wm_class())
     result = []
     seen = set()
-    for nodes in running.values():
-        for node in nodes:
-            node_id = node.get('id')
-            keys = node.get('keys', ())
-            if node_id in seen or (startup_key and (not keys or keys[0] != startup_key)):
-                continue
-            seen.add(node_id)
-            result.append(node)
-    if result or startup_key:
-        return result
+    if startup_key:
+        for nodes in running.values():
+            for node in nodes:
+                node_id = node.get('id')
+                keys = node.get('keys', ())
+                if node_id in seen or not keys or keys[0] != startup_key:
+                    continue
+                seen.add(node_id)
+                result.append(node)
+        if result:
+            return result
 
     wanted = app_identity_keys(info)
     for nodes in running.values():
@@ -226,6 +227,10 @@ def focus(node):
     return result.returncode == 0
 
 
+def window_wheel_ids(nodes):
+    return [int(node['id']) for node in nodes if node.get('id')]
+
+
 def dock_content_width(item_count, has_separator, cfg):
     """Return the exact width needed by buttons, gaps and separator."""
     if not item_count:
@@ -272,7 +277,6 @@ class Dock:
         self.hide_timer = None
         self.recent_keys = load_recents()
         self.edge_timer = None
-        self.popover = None
         self.position_idle = None
         self.hovering = False
 
@@ -384,7 +388,7 @@ class Dock:
                 self.content.append(separator_slot)
                 self.has_separator = separator_added = True
             button = Gtk.Button()
-            button.set_tooltip_text(info.get_name() or app_key(info))
+            button.set_has_tooltip(False)
             button.set_focusable(False)
             button.set_size_request(self.cfg['icon_size'], self.cfg['icon_size'] + 6)
             column = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
@@ -539,7 +543,7 @@ class Dock:
             alloc = button.get_allocation()
             if alloc.x <= x <= alloc.x + alloc.width:
                 if len(nodes) > 1:
-                    self.show_window_menu(button, nodes)
+                    self.open_window_wheel(nodes)
                     return
                 elif nodes:
                     focus(nodes[0])
@@ -552,42 +556,24 @@ class Dock:
                         pass
                 self.refresh(); return
 
-    def show_window_menu(self, anchor, nodes):
-        if self.popover is not None:
-            self.popover.popdown()
-        popover = Gtk.Popover()
-        popover.set_has_arrow(True)
-        popover.set_autohide(True)
-        popover.set_parent(anchor)
-        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        menu.set_margin_top(8); menu.set_margin_bottom(8)
-        menu.set_margin_start(8); menu.set_margin_end(8)
-        for index, node in enumerate(nodes, start=1):
-            title = node.get('title') or f"Window {index}"
-            desktop = node.get('desktop') or '?'
-            label = f"{title}  ·  {desktop}"
-            row = Gtk.Button(label=label)
-            row.set_halign(Gtk.Align.FILL)
-            row.set_tooltip_text(label)
-            row.connect('clicked', lambda _button, target=node: self.select_window(popover, target))
-            menu.append(row)
-        popover.set_child(menu)
-        css = Gtk.CssProvider()
-        css.load_from_data(f"""
-            popover, popover.background {{ background-color: rgba(255,255,255,.86); border: 1px solid rgba(31,41,55,.18); border-radius: 12px; padding: 0; }}
-            popover contents {{ background-color: transparent; padding: 0; }}
-            popover button {{ color: {self.cfg['foreground']}; background-color: transparent; border: 0; border-radius: 8px; padding: 7px 10px; }}
-            popover button:hover {{ background-color: rgba(37,99,235,.12); }}
-        """.encode())
-        Gtk.StyleContext.add_provider_for_display(self.window.get_display(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
-        self.popover = popover
-        popover.connect('closed', lambda *_: setattr(self, 'popover', None))
-        popover.popup()
-
-    def select_window(self, popover, node):
-        popover.popdown()
-        focus(node)
-        self.refresh()
+    def open_window_wheel(self, nodes):
+        ids = window_wheel_ids(nodes)
+        if not ids:
+            return
+        command = [str(Path(__file__).resolve().with_name('radial-menu-toggle')), '--windows',
+                   ','.join(str(node_id) for node_id in ids)]
+        try:
+            runtime_init()
+            with (RUNTIME / 'mac-dock.log').open('a') as errors:
+                subprocess.Popen(command, start_new_session=True,
+                                 stdout=subprocess.DEVNULL, stderr=errors)
+        except OSError as exc:
+            try:
+                runtime_init()
+                with (RUNTIME / 'mac-dock.log').open('a') as errors:
+                    errors.write(f'window wheel: {exc}\n')
+            except OSError:
+                pass
 
     def animate(self, target):
         start = self.progress; began = time.monotonic(); duration = max(.05, self.cfg['animation_ms'] / 1000)

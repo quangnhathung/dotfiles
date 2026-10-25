@@ -42,6 +42,16 @@ class RadialWindowTests(unittest.TestCase):
         self.assertTrue(items[1].hidden)
         self.assertEqual(MODULE['ordered_windows']({'monitors': []}), ([], None))
 
+    def test_filter_keeps_only_requested_windows_and_order(self):
+        items = [
+            MODULE['WindowItem'](102, 'Code', 'code', 'Editor', 'I', False),
+            MODULE['WindowItem'](103, 'Code', 'code', 'Terminal', 'II', True),
+            MODULE['WindowItem'](101, 'Code', 'code', 'Main', 'I', False),
+        ]
+        filtered = MODULE['filter_window_items'](items, {101, 103})
+        self.assertEqual([item.id for item in filtered], [103, 101])
+        self.assertEqual(MODULE['filter_window_items'](items), items)
+
     def test_title_unicode_escaping_and_fallback(self):
         item = MODULE['WindowItem'](1, 'Code', 'code', 'Code', 'I', False)
         with patch.object(MODULE['subprocess'], 'run', return_value=SimpleNamespace(
