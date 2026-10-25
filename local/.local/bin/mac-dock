@@ -92,7 +92,48 @@ def remember_recent(key, limit):
 
 def app_key(info):
     values = [info.get_startup_wm_class(), info.get_id(), info.get_executable(), info.get_name()]
-    return next((str(x).removesuffix('.desktop').casefold() for x in values if x), '')
+    return next((normalize_key(value) for value in values if value), '')
+
+
+def normalize_key(value):
+    return str(value or '').removesuffix('.desktop').casefold()
+
+
+def app_identity_keys(info):
+    values = [info.get_startup_wm_class(), info.get_id(), info.get_executable(), info.get_name()]
+    return {normalize_key(value) for value in values if value}
+
+
+def client_identity_keys(client):
+    values = [client.get('instanceName'), client.get('className')]
+    return [normalize_key(value) for value in values if normalize_key(value)]
+
+
+def nodes_for_info(info, running):
+    """Find windows by desktop startup identity, without Chromium class collisions."""
+    startup_key = normalize_key(info.get_startup_wm_class())
+    result = []
+    seen = set()
+    for nodes in running.values():
+        for node in nodes:
+            node_id = node.get('id')
+            keys = node.get('keys', ())
+            if node_id in seen or (startup_key and (not keys or keys[0] != startup_key)):
+                continue
+            seen.add(node_id)
+            result.append(node)
+    if result or startup_key:
+        return result
+
+    wanted = app_identity_keys(info)
+    for nodes in running.values():
+        for node in nodes:
+            node_id = node.get('id')
+            if node_id in seen or not wanted.intersection(node.get('keys', ())):
+                continue
+            seen.add(node_id)
+            result.append(node)
+    return result
 
 
 def app_catalog():
@@ -139,15 +180,17 @@ def windows():
             return
         client = node.get('client')
         if client:
-            klass = (client.get('className') or client.get('instanceName') or '').casefold()
-            if klass:
+            keys = client_identity_keys(client)
+            if keys:
                 node_id = node.get('id')
-                out.setdefault(klass, []).append({
+                identity = keys[0]
+                out.setdefault(identity, []).append({
                     'id': node_id,
                     'hidden': node.get('hidden', False),
                     'desktop': desktop,
                     'title': window_title(node_id),
                     'focus_order': focus_order.get(int(node_id or 0), 10**9),
+                    'keys': tuple(keys),
                 })
         visit(node.get('firstChild'), desktop)
         visit(node.get('secondChild'), desktop)
@@ -192,6 +235,10 @@ def dock_content_width(item_count, has_separator, cfg):
     return item_count * cfg['icon_size'] + gaps * cfg['item_gap'] + separator
 
 
+def dock_position_y(monitor_y, monitor_height, bottom_margin, window_height):
+    return monitor_y + monitor_height - bottom_margin - window_height
+
+
 def dock_width(monitor_width, item_count, has_separator, cfg):
     """Return the intrinsic width, clamped for a usable horizontal scroller."""
     content_width = dock_content_width(item_count, has_separator, cfg)
@@ -226,6 +273,8 @@ class Dock:
         self.recent_keys = load_recents()
         self.edge_timer = None
         self.popover = None
+        self.position_idle = None
+        self.hovering = False
 
     def do_activate(self):
         if self.window is not None:
@@ -261,8 +310,9 @@ class Dock:
             self.window.get_display(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         self.box.add_css_class('dock')
         controller = Gtk.EventControllerMotion()
+        controller.connect('enter', self.enter)
         controller.connect('motion', self.motion)
-        controller.connect('leave', lambda *_: self.reset_zoom())
+        controller.connect('leave', self.leave)
         self.box.add_controller(controller)
         scroll = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL | Gtk.EventControllerScrollFlags.HORIZONTAL)
         scroll.connect('scroll', self.scroll)
@@ -283,6 +333,7 @@ class Dock:
     def refresh(self):
         if self.box is None:
             return
+        self.reset_zoom()
         child = self.content.get_first_child()
         while child is not None:
             next_child = child.get_next_sibling()
@@ -293,23 +344,31 @@ class Dock:
         running = windows()
         entries = []
         seen = set()
+        claimed_nodes = set()
         for key in self.cfg['pinned']:
             info = resolve_pinned(key, self.catalog)
             if info and id(info) not in seen:
-                entries.append((info, running.get(app_key(info), []), True))
+                nodes = nodes_for_info(info, running)
+                entries.append((info, nodes, True))
+                claimed_nodes.update(node.get('id') for node in nodes)
                 seen.add(id(info))
         if self.cfg['show_recents'] and not self.cfg['static_only']:
             for key in self.recent_keys:
                 info = self.catalog.get(key.casefold())
                 if info and id(info) not in seen:
-                    entries.append((info, running.get(app_key(info), []), False))
+                    nodes = nodes_for_info(info, running)
+                    entries.append((info, nodes, False))
+                    claimed_nodes.update(node.get('id') for node in nodes)
                     seen.add(id(info))
         for key, nodes in running.items():
-            if any(app_key(info) == key for info, _, _ in entries):
+            unclaimed = [node for node in nodes if node.get('id') not in claimed_nodes]
+            if not unclaimed:
                 continue
             info = self.catalog.get(key)
-            if info:
-                entries.append((info, nodes, False))
+            if info and id(info) not in seen:
+                entries.append((info, unclaimed, False))
+                claimed_nodes.update(node.get('id') for node in unclaimed)
+                seen.add(id(info))
         if self.cfg['static_only']:
             entries = [item for item in entries if item[1]]
         self.items = entries
@@ -372,12 +431,14 @@ class Dock:
         geo = self.monitor_geometry()
         width = dock_width(geo.width, len(self.buttons), self.has_separator, self.cfg)
         self.has_overflow = dock_overflows(geo.width, len(self.buttons), self.has_separator, self.cfg)
-        self.window.set_default_size(width, self.cfg['height'])
-        self.window.set_size_request(width, self.cfg['height'])
+        requested_height = self.cfg['height']
+        self.window.set_default_size(width, requested_height)
+        self.window.set_size_request(width, requested_height)
         self.window.get_surface()
         self.window.realize()
+        height = self.window_height(requested_height)
         xid = self.window.get_surface().get_xid()
-        shown_y = geo.y + geo.height - self.cfg['height'] - self.cfg['bottom_margin']
+        shown_y = dock_position_y(geo.y, geo.height, self.cfg['bottom_margin'], height)
         hidden_y = geo.y + geo.height + 4
         x = geo.x + max(0, (geo.width - width) // 2)
         y = round(hidden_y + (shown_y - hidden_y) * self.progress)
@@ -393,17 +454,44 @@ class Dock:
         subprocess.run(['xdotool', 'windowraise', str(xid)],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
+    def window_height(self, requested=None):
+        requested = self.cfg['height'] if requested is None else requested
+        if not self.hovering or not self.window:
+            return requested
+        return max(requested, self.window.get_allocated_height())
+
     def motion(self, _controller, x, _y):
+        self.hovering = True
         for button, image, _info, _nodes in self.buttons:
             alloc = button.get_allocation()
             center = alloc.x + alloc.width / 2
             distance = abs(x - center)
             factor = max(0.0, 1.0 - distance / 110.0)
             image.set_pixel_size(round(self.cfg['icon_size'] + (self.cfg['zoom_size'] - self.cfg['icon_size']) * factor))
+        self.schedule_position()
+
+    def enter(self, _controller, _x, _y):
+        self.hovering = True
+
+    def leave(self, _controller):
+        self.hovering = False
+        self.reset_zoom()
 
     def reset_zoom(self):
         for _button, image, _info, _nodes in self.buttons:
             image.set_pixel_size(self.cfg['icon_size'])
+        self.schedule_position()
+
+    def schedule_position(self):
+        if self.position_idle is None:
+            # Let GTK finish the icon reallocation before reading the window height.
+            self.position_idle = GLib.timeout_add(16, self.position_once)
+
+    def position_once(self):
+        self.position_idle = None
+        if self.window:
+            self.position()
+        return False
 
     def scroll(self, _controller, dx, dy):
         if not self.has_overflow:
@@ -429,7 +517,7 @@ class Dock:
                 if self.hide_timer is None:
                     self.hide_timer = GLib.timeout_add(round(self.cfg['autohide_delay'] * 1000), self.delayed_show)
             elif self.visible:
-                top = geo.y + geo.height - self.cfg['height'] - self.cfg['bottom_margin']
+                top = dock_position_y(geo.y, geo.height, self.cfg['bottom_margin'], self.window_height())
                 width = dock_width(geo.width, len(self.buttons), self.has_separator, self.cfg)
                 left = geo.x + max(0, (geo.width - width) // 2)
                 inside = (left <= values.get('X', -1) <= left + width and
@@ -517,7 +605,9 @@ class Dock:
             self.position()
             if elapsed >= 1:
                 self.anim = None
-                if not target: self.window.set_visible(False)
+                if not target:
+                    self.reset_zoom()
+                    self.window.set_visible(False)
                 return False
             return True
         self.anim = GLib.timeout_add(16, tick)
@@ -525,7 +615,7 @@ class Dock:
     def command(self, value):
         if value == b'T': self.animate(not self.visible); self.visible = not self.visible
         elif value == b'S': self.animate(True); self.visible = True
-        elif value == b'H': self.animate(False); self.visible = False
+        elif value == b'H': self.animate(False); self.visible = False; self.reset_zoom()
         elif value == b'R': self.refresh()
         elif value == b'Q' and self.loop is not None: self.loop.quit()
         elif value == b'P': return b'READY\n'

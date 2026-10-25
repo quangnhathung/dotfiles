@@ -1,8 +1,10 @@
 """Pure smoke checks for the Mac Dock configuration and client contract."""
 from pathlib import Path
 import configparser
+import json
 import unittest
 import runpy
+from unittest import mock
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,13 +17,16 @@ class MacDockConfigTests(unittest.TestCase):
         parser.read(ROOT / 'mac-dock/.config/mac-dock/config.ini')
         self.assertEqual(parser['dock'].getint('height'), 72)
         self.assertEqual(parser['dock'].getint('tile-size'), 48)
+        self.assertEqual(parser['dock'].getint('zoom-size'), 68)
         self.assertEqual(parser['dock'].getint('max-width-percent'), 90)
         self.assertEqual(parser['dock'].getboolean('autohide'), False)
         self.assertEqual(parser['dock'].getboolean('show-recents'), True)
         self.assertAlmostEqual(parser['dock'].getfloat('window-opacity'), 1.0)
         self.assertEqual(parser['dock'].getboolean('blur'), True)
         self.assertEqual(parser['dock'].getboolean('shadow'), False)
-        self.assertAlmostEqual(parser['dock'].get('background').count('0.05'), 1)
+        self.assertEqual(parser['dock'].get('background').count('0.05'), 1)
+        self.assertEqual(parser['dock'].get('foreground'), '#1F2937')
+        self.assertEqual(parser['dock'].get('accent'), '#2563EB')
         apps = [item.strip() for item in parser['pinned']['apps'].split(',')]
         self.assertIn('name:Zalo', apps)
         self.assertIn('name:GitHub', apps)
@@ -55,6 +60,51 @@ class MacDockConfigTests(unittest.TestCase):
         self.assertEqual(MODULE['dock_content_width'](8, True, cfg), 514)
         self.assertFalse(MODULE['dock_overflows'](1920, 8, True, cfg))
         self.assertTrue(MODULE['dock_overflows'](500, 8, True, cfg))
+
+    def test_position_anchors_actual_window_height_to_bottom(self):
+        y = MODULE['dock_position_y'](0, 1080, 16, 86)
+        self.assertEqual(y, 978)
+        self.assertEqual(y + 86, 1064)
+
+    def test_windows_prefer_chromium_instance_identity(self):
+        state = {
+            'focusHistory': [],
+            'monitors': [{
+                'desktops': [{
+                    'name': 'I',
+                    'root': {
+                        'client': {
+                            'className': 'Google-chrome',
+                            'instanceName': 'crx_github',
+                        },
+                        'id': 101,
+                    },
+                }],
+            }],
+        }
+        with mock.patch.object(MODULE['subprocess'], 'check_output', return_value=json.dumps(state)):
+            running = MODULE['windows']()
+        self.assertIn('crx_github', running)
+        self.assertNotIn('google-chrome', running)
+        self.assertEqual(running['crx_github'][0]['keys'], ('crx_github', 'google-chrome'))
+
+    def test_chromium_class_does_not_claim_clone_windows(self):
+        running = {
+            'crx_youtube': [{'id': 101, 'keys': ('crx_youtube', 'google-chrome')}],
+            'google-chrome': [{'id': 202, 'keys': ('google-chrome', 'google-chrome')}],
+        }
+
+        class Info:
+            def __init__(self, startup, name): self.startup, self.name = startup, name
+            def get_startup_wm_class(self): return self.startup
+            def get_id(self): return self.name
+            def get_executable(self): return ''
+            def get_name(self): return self.name
+
+        youtube = MODULE['nodes_for_info'](Info('crx_youtube', 'youtube'), running)
+        chrome = MODULE['nodes_for_info'](Info('google-chrome', 'google-chrome'), running)
+        self.assertEqual([node['id'] for node in youtube], [101])
+        self.assertEqual([node['id'] for node in chrome], [202])
 
 
 if __name__ == '__main__':
