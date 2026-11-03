@@ -3,14 +3,14 @@
 <channel name="thunar" version="1.0">
   <property name="last-view" type="string" value="ThunarDetailsView"/>
   <property name="last-icon-view-zoom-level" type="string" value="THUNAR_ZOOM_LEVEL_100_PERCENT"/>
-  <property name="last-window-width" type="int" value="1241"/>
-  <property name="last-window-height" type="int" value="372"/>
-  <property name="last-window-maximized" type="bool" value="true"/>
+  <property name="last-window-width" type="int" value="666"/>
+  <property name="last-window-height" type="int" value="1072"/>
+  <property name="last-window-maximized" type="bool" value="false"/>
   <property name="last-show-hidden" type="bool" value="true"/>
   <property name="last-separator-position" type="int" value="170"/>
   <property name="misc-single-click" type="bool" value="false"/>
   <property name="last-details-view-zoom-level" type="string" value="THUNAR_ZOOM_LEVEL_38_PERCENT"/>
-  <property name="last-details-view-column-widths" type="string" value="50,50,131,123,92,825,50,50,454,50,50,76,50,221"/>
+  <property name="last-details-view-column-widths" type="string" value="50,50,131,123,92,978,50,50,454,50,50,319,50,445"/>
   <property name="last-sort-column" type="string" value="THUNAR_COLUMN_DATE_MODIFIED"/>
   <property name="last-sort-order" type="string" value="GTK_SORT_ASCENDING"/>
   <property name="misc-thumbnail-mode" type="string" value="THUNAR_THUMBNAIL_MODE_ALWAYS"/>
