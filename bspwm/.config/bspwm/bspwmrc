@@ -33,6 +33,11 @@ pgrep -x dunst > /dev/null || dunst &
 greenclip daemon &
 pgrep -x fcitx5 > /dev/null || fcitx5 -d &
 
+# Không tự tắt màn hình khi không sử dụng
+xset s off
+xset -dpms
+xset s noblank
+
 # =========================================================
 # 2. WORKSPACE & MONITORS - Cấu hình không gian làm việc
 # =========================================================

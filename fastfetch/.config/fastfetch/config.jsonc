@@ -84,12 +84,14 @@
     {
       "type": "cpu",
       "key": " CPU",
-      "keyColor": "green"
+      "keyColor": "green",
+      "temp": true
     },
     {
       "type": "gpu",
       "key": "󰢮 GPU",
-      "keyColor": "green"
+      "keyColor": "green",
+      "temp": true
     },
     {
       "type": "memory",

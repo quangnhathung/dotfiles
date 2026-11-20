@@ -38,7 +38,7 @@ function yy() {
 	fi
 	rm -f -- "$tmp"
 }
-alias vpn='sudo openvpn --config ~/Downloads/client11-hung.ovpn'
+alias vpn='sudo openvpn --config ~/Downloads/client04-khoinguyen.ovpn'
 alias youtubemp4='yt-dlp -f "bv*+ba/b" --merge-output-format mp4 -P ~/Videos '
 alias dockerStart='sudo systemctl start docker'
 alias dockerStop='sudo systemctl stop docker.service docker.socket'
@@ -46,6 +46,31 @@ alias dockerStop='sudo systemctl stop docker.socket docker.service'
 alias clock='tty-clock -c -s -C 6'
 alias pixel7='prime-run $HOME/.local/share/android-sdk/emulator/emulator @Pixel_7 -gpu host -no-boot-anim > /dev/null 2>&1 &'
 alias calendar='calcurse'
+alias cvpn-connect='warp-cli connect'
+alias cvpn-disconnect='warp-cli disconnect'
+alias codex-work='CODEX_HOME="$HOME/.codex-account2" \
+codex --no-daemon -c 'cli_auth_credentials_store="file"''
+
+#--------nhóm lệnh thao tác với HDMI------
+# xem porrt
+alias hdmi-status='watch -n 1 "xrandr --query | grep HDM\I"'
+# chieeus 60hz, giống màn hình laptop
+alias hdmi-share60='xrandr --output eDP-1 --primary --mode 1920x1080 --rate 60 --output HDMI-1-0 --mode 1920x1080 --rate 60 --same-as eDP-1'
+# mở rông trái
+alias dhmi-shareright='xrandr --output eDP-1 --auto --primary --output HDMI-1-0 --auto --right-of eDP-1'
+#mở rộng phải
+alias hdmi-shareleft='xrandr --output eDP-1 --auto --primary --output HDMI-1-0 --auto --left-of eDP-1
+'
+# chiếu lên máy, tắt màn hình laptop
+alias hdmi-share='xrandr --output HDMI-1-0 --mode 1920x1080 --rate 60 --primary --output eDP-1 --off'
+# ngawts chieeus 
+alias hdmi-off='xrandr --output eDP-1 --auto --primary --output HDMI-1-0 --off'
+# nếu lap đang sáng, tắt hdmi
+alias hdmi-turnoff='xrandr --output HDMI-1-0 --off'
+# khôi phục màn laptop full hd 144hz
+alias hdmi-off-144='xrandr --output eDP-1 --primary --mode 1920x1080 --rate 144 --output HDMI-1-0 --off'
+
+
 
 # Export
 # Ép fzf dùng fd thay cho find, tự động bỏ qua các file ẩn không cần thiết
@@ -66,3 +91,6 @@ export PYENV_ROOT="$HOME/.pyenv"
 eval "$(pyenv init -)"
 PS1='\w ─> '
 
+export PATH="$HOME/.config/composer/vendor/bin:$PATH"
+export PATH="/home/quangnhathung/bin:$PATH"
+export WOKWI_CLI_TOKEN="YOUR_WOKWI_TOKEN"

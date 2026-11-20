@@ -1,3 +1,0 @@
-#!/bin/sh
-# Blackbox CLI v2 Wrapper Script
-exec node "/home/quangnhathung/.local/bin/blackbox.mjs" "$@"
