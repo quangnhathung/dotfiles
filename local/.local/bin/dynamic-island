@@ -229,23 +229,26 @@ ROMAN_TO_NUM = {
 }
 
 
-def probe_ram():
-    """Return RAM usage percentage from /proc/meminfo."""
+def probe_memory():
+    """Return (ram_pct, swap_pct) from /proc/meminfo."""
     try:
         info = {}
+        wanted = {'MemTotal', 'MemAvailable', 'SwapTotal', 'SwapFree'}
         for line in Path('/proc/meminfo').read_text().splitlines():
             key, val = line.split(':', 1)
-            if key in ('MemTotal', 'MemAvailable'):
+            if key in wanted:
                 info[key] = int(val.split()[0])
-                if len(info) == 2:
+                if len(info) == len(wanted):
                     break
-        total = info.get('MemTotal', 0)
-        avail = info.get('MemAvailable', 0)
-        if total > 0:
-            return round((total - avail) * 100 / total)
+        mem_total = info.get('MemTotal', 0)
+        mem_avail = info.get('MemAvailable', 0)
+        swap_total = info.get('SwapTotal', 0)
+        swap_free = info.get('SwapFree', 0)
+        ram_pct = round((mem_total - mem_avail) * 100 / mem_total) if mem_total > 0 else None
+        swap_pct = round((swap_total - swap_free) * 100 / swap_total) if swap_total > 0 else 0
+        return ram_pct, swap_pct
     except (OSError, ValueError):
-        pass
-    return None
+        return None, None
 
 
 def probe_battery():
@@ -685,6 +688,9 @@ class DynamicIsland:
         self.ram_label = Gtk.Label(label='')
         self.ram_label.add_css_class('stat-label')
 
+        self.swap_label = Gtk.Label(label='')
+        self.swap_label.add_css_class('stat-label')
+
         spacer = Gtk.Box()
         spacer.set_hexpand(True)
 
@@ -692,7 +698,7 @@ class DynamicIsland:
         self.rec_btn = self._btn('󰑋  Record', self.toggle_screen_record)
         self.cam_exp_btn = self._btn('   Capture', self.toggle_live_cam)
 
-        for w in (self.date_label, self.ram_label, spacer, self.mic_btn, self.rec_btn, self.cam_exp_btn):
+        for w in (self.date_label, self.ram_label, self.swap_label, spacer, self.mic_btn, self.rec_btn, self.cam_exp_btn):
             self.bottom.append(w)
         self.inner.append(self.bottom)
 
@@ -1028,7 +1034,7 @@ class DynamicIsland:
         cam_pids = probe_camera()
         kew_active, kew_playing, kew_text = probe_kew()
         bat_pct, bat_charging = probe_battery()
-        ram_pct = probe_ram()
+        ram_pct, swap_pct = probe_memory()
         wifi_up = probe_wifi()
         vol_pct, vol_muted = probe_volume()
         ws_num, active_app = probe_workspace()
@@ -1036,12 +1042,12 @@ class DynamicIsland:
             self._apply_status,
             mic_active, mic_muted, bool(cam_pids), cam_live,
             rec_active, rec_elapsed, kew_active, kew_playing, kew_text,
-            bat_pct, bat_charging, ram_pct, wifi_up, vol_pct, vol_muted, ws_num, active_app,
+            bat_pct, bat_charging, ram_pct, swap_pct, wifi_up, vol_pct, vol_muted, ws_num, active_app,
         )
 
     def _apply_status(self, mic_active, mic_muted, cam_has_pids, cam_live,
                       rec_active, rec_elapsed, kew_active, kew_playing, kew_text,
-                      bat_pct, bat_charging, ram_pct, wifi_up, vol_pct, vol_muted, ws_num, active_app):
+                      bat_pct, bat_charging, ram_pct, swap_pct, wifi_up, vol_pct, vol_muted, ws_num, active_app):
         self._probing = False
         cam_active = cam_has_pids or cam_live
         cam_busy = cam_has_pids and not cam_live
@@ -1086,6 +1092,16 @@ class DynamicIsland:
                 self.ram_label.remove_css_class('stat-low')
         else:
             self.ram_label.set_visible(False)
+
+        if swap_pct is not None:
+            self.swap_label.set_text(f'󰓡  {swap_pct}%')
+            self.swap_label.set_visible(True)
+            if swap_pct >= 80:
+                self.swap_label.add_css_class('stat-low')
+            else:
+                self.swap_label.remove_css_class('stat-low')
+        else:
+            self.swap_label.set_visible(False)
 
         self.rec_pill.set_visible(rec_active)
         if rec_active:

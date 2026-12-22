@@ -167,10 +167,16 @@ class DynamicIslandTests(unittest.TestCase):
             '󰠮  Quản lý thi Cử',
         )
 
-    def test_probe_ram_reads_meminfo_percentage(self):
-        sample = 'MemTotal:       16000000 kB\nMemFree:         2000000 kB\nMemAvailable:    8000000 kB\n'
+    def test_probe_memory_reads_ram_and_swap_percentage(self):
+        sample = (
+            'MemTotal:       16000000 kB\n'
+            'MemFree:         2000000 kB\n'
+            'MemAvailable:    8000000 kB\n'
+            'SwapTotal:       4000000 kB\n'
+            'SwapFree:        3000000 kB\n'
+        )
         with mock.patch.object(Path, 'read_text', return_value=sample):
-            self.assertEqual(MODULE['probe_ram'](), 50)
+            self.assertEqual(MODULE['probe_memory'](), (50, 25))
 
     def test_dotfiles_wiring(self):
         bspwmrc = (ROOT / 'bspwm/.config/bspwm/bspwmrc').read_text()
