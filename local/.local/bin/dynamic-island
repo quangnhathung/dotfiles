@@ -713,6 +713,13 @@ class DynamicIsland:
         self.kew_full_label.add_css_class('kew-title')
         self.kew_full_label.set_halign(Gtk.Align.START)
         self.kew_full_label.set_hexpand(True)
+        self.kew_full_label.set_cursor_from_name('pointer')
+        kew_open = Gtk.GestureClick()
+        kew_open.connect('pressed', lambda *_: subprocess.Popen(
+            [str(Path(__file__).resolve().with_name('kew-ui'))],
+            start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        ))
+        self.kew_full_label.add_controller(kew_open)
 
         self.kew_prev_btn = self._btn('󰒮', lambda: self._kew_cmd('previous'))
         self.kew_play_btn = self._btn('󰏤', lambda: self._kew_cmd('play-pause'))

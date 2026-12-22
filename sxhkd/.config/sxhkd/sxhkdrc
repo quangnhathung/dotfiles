@@ -27,6 +27,13 @@ super + i
 super + r
 	~/.local/bin/dynamic-island-toggle --record
 
+# Music player (kew in background tmux: super+m mở/đóng giao diện chọn bài, super+shift+m tắt nhạc)
+super + m
+	~/.local/bin/kew-ui
+
+super + shift + m
+	~/.local/bin/kew-ui --stop
+
 # make sxhkd reload its configuration file:
 super + Escape
 	pkill -USR1 -x sxhkd
