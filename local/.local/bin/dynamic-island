@@ -1,0 +1,1417 @@
+#!/usr/bin/env /usr/bin/python
+"""GTK4/X11 Dynamic Island notch widget for bspwm."""
+import fcntl
+import getpass
+import json
+import os
+from pathlib import Path
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+
+import cairo
+import gi
+gi.require_version('Gtk', '4.0')
+gi.require_version('GdkX11', '4.0')
+from gi.repository import Gtk, GdkX11, GLib  # noqa: F401
+
+TITLE = 'DynamicIsland'
+REGION_TITLE = 'DynamicIslandRegion'
+COLLAPSED_W, COLLAPSED_H = 600, 42
+EXPANDED_W, EXPANDED_H = 750, 100
+EXPANDED_MEDIA_H = 148
+SPRING_STIFFNESS = 280.0
+SPRING_DAMPING = 25.0
+LEAVE_DELAY_MS = 180
+POLL_MS = 1000
+VIDEO_DEV = '/dev/video0'
+
+RUNTIME = Path(os.environ.get('XDG_RUNTIME_DIR', f'/tmp/dynamic-island-{os.getuid()}'))
+SOCKET = RUNTIME / 'dynamic-island.sock'
+LOCK = RUNTIME / 'daemon.lock'
+
+
+def runtime_init():
+    RUNTIME.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(RUNTIME, 0o700)
+
+
+def canvas_geometry(mon_x, mon_y, mon_w):
+    """Fixed transparent X11 window geometry so animations never resize X11."""
+    w = min(EXPANDED_W, mon_w)
+    x = mon_x + max(0, (mon_w - w) // 2)
+    return x, mon_y, w, EXPANDED_MEDIA_H
+
+
+def island_rect(canvas_w, expand_progress, show_progress=1.0, expanded_h=EXPANDED_H):
+    """Return (local_x, local_y, w, h) of the visible notch inside the fixed canvas."""
+    e = max(0.0, min(1.0, float(expand_progress)))
+    s = max(0.0, min(1.0, float(show_progress)))
+    w = min(canvas_w, int(round(COLLAPSED_W + (EXPANDED_W - COLLAPSED_W) * e)))
+    h = max(1, int(round(COLLAPSED_H + (expanded_h - COLLAPSED_H) * e)))
+    x = max(0, (canvas_w - w) // 2)
+    y = -round(h * (1.0 - s))
+    return x, y, w, h
+
+
+def spring_step(value, velocity, target, dt, stiffness=SPRING_STIFFNESS, damping=SPRING_DAMPING):
+    """Advance a damped spring by dt seconds; returns (new_value, new_velocity, settled)."""
+    dt = min(0.05, max(0.001, float(dt)))
+    force = (target - value) * stiffness
+    accel = force - velocity * damping
+    velocity += accel * dt
+    value += velocity * dt
+    settled = abs(target - value) < 0.001 and abs(velocity) < 0.005
+    if settled:
+        return float(target), 0.0, True
+    return value, velocity, False
+
+
+def draw_notch_path(cr, x, y, w, h, radius=18.0):
+    """Draw a top-flush notch rectangle with rounded bottom corners at float coordinates."""
+    r = max(0.0, min(radius, w / 2.0, h))
+    cr.new_sub_path()
+    cr.move_to(x, y)
+    cr.line_to(x + w, y)
+    cr.line_to(x + w, y + h - r)
+    cr.arc(x + w - r, y + h - r, r, 0.0, 1.5707963267948966)
+    cr.line_to(x + r, y + h)
+    cr.arc(x + r, y + h - r, r, 1.5707963267948966, 3.141592653589793)
+    cr.close_path()
+
+
+def truncate_text(text, limit):
+    text = (text or '').strip()
+    if len(text) <= limit:
+        return text
+    return text[:max(1, limit - 1)].rstrip() + '…'
+
+
+def live_cam_command(home=None):
+    pictures = Path(home or Path.home()) / 'Pictures'
+    return [
+        'mpv', f'av://v4l2:{VIDEO_DEV}',
+        '--profile=low-latency', '--untimed',
+        '--demuxer-lavf-o=input_format=mjpeg,video_size=1280x720,framerate=30',
+        f'--screenshot-directory={pictures}',
+        '--screenshot-template=cam_%tY%tm%td_%tH%tM%tS',
+        '--screenshot-format=jpg',
+        '--screenshot-jpeg-quality=95',
+    ]
+
+
+def even_rect(x, y, w, h, mon_x=0, mon_y=0, mon_w=None, mon_h=None):
+    """Clamp rectangle to monitor bounds and force even width/height for yuv420p H.264."""
+    x, y, w, h = int(x), int(y), int(w), int(h)
+    if mon_w is not None and mon_h is not None:
+        x2 = min(mon_x + mon_w, x + w)
+        y2 = min(mon_y + mon_h, y + h)
+        x = max(mon_x, x)
+        y = max(mon_y, y)
+        w = max(0, x2 - x)
+        h = max(0, y2 - y)
+    w = w & ~1
+    h = h & ~1
+    return x, y, w, h
+
+
+def default_audio_sources():
+    """Return (system_monitor, mic_source) from PipeWire/PulseAudio."""
+    sink_mon = None
+    mic = None
+    try:
+        sink = subprocess.check_output(
+            ['pactl', 'get-default-sink'], text=True, stderr=subprocess.DEVNULL, timeout=0.6,
+        ).strip()
+        if sink:
+            sink_mon = f'{sink}.monitor'
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        src = subprocess.check_output(
+            ['pactl', 'get-default-source'], text=True, stderr=subprocess.DEVNULL, timeout=0.6,
+        ).strip()
+        if src:
+            mic = src
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return sink_mon, mic
+
+
+def screen_record_command(mon_x, mon_y, mon_w, mon_h, out_path, audio='none',
+                          display=None, audio_sources=None):
+    disp = display or os.environ.get('DISPLAY', ':0')
+    x, y, w, h = even_rect(mon_x, mon_y, mon_w, mon_h)
+    cmd = [
+        'ffmpeg', '-y', '-loglevel', 'error',
+        '-f', 'x11grab', '-framerate', '30',
+        '-video_size', f'{w}x{h}',
+        '-i', f'{disp}+{x},{y}',
+    ]
+    if audio != 'none':
+        sink_mon, mic = audio_sources if audio_sources is not None else default_audio_sources()
+        if audio == 'system' and sink_mon:
+            cmd += ['-f', 'pulse', '-i', sink_mon, '-c:a', 'aac', '-b:a', '128k']
+        elif audio == 'mic' and mic:
+            cmd += ['-f', 'pulse', '-i', mic, '-c:a', 'aac', '-b:a', '128k']
+        elif audio == 'both' and sink_mon and mic:
+            cmd += [
+                '-f', 'pulse', '-i', sink_mon,
+                '-f', 'pulse', '-i', mic,
+                '-filter_complex', '[1:a][2:a]amix=inputs=2:duration=longest:normalize=0[aout]',
+                '-map', '0:v', '-map', '[aout]',
+                '-c:a', 'aac', '-b:a', '128k',
+            ]
+        elif audio == 'both' and (sink_mon or mic):
+            cmd += ['-f', 'pulse', '-i', sink_mon or mic, '-c:a', 'aac', '-b:a', '128k']
+    cmd += [
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '23',
+        '-pix_fmt', 'yuv420p', str(out_path),
+    ]
+    return cmd
+
+
+def rofi_pick(prompt, options):
+    """Show a Rofi dmenu and return the chosen index, or None if cancelled."""
+    theme = Path.home() / '.config/rofi/config.rasi'
+    cmd = ['rofi', '-dmenu', '-i', '-format', 'i', '-p', prompt]
+    if theme.exists():
+        cmd += ['-theme', str(theme)]
+    try:
+        proc = subprocess.run(
+            cmd, input='\n'.join(options), text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    out = proc.stdout.strip()
+    return int(out) if proc.returncode == 0 and out.isdigit() else None
+
+
+def pick_window_rect(mon_x, mon_y, mon_w, mon_h):
+    """Let the user click a window via xdotool and return its clamped even rect."""
+    try:
+        wid = subprocess.check_output(
+            ['xdotool', 'selectwindow'], text=True, stderr=subprocess.DEVNULL, timeout=30,
+        ).strip()
+        if not wid:
+            return None
+        raw = subprocess.check_output(
+            ['xdotool', 'getwindowgeometry', '--shell', wid],
+            text=True, stderr=subprocess.DEVNULL, timeout=2,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    vals = {}
+    for line in raw.splitlines():
+        if '=' in line:
+            k, v = line.split('=', 1)
+            if v.lstrip('-').isdigit():
+                vals[k] = int(v)
+    if not {'X', 'Y', 'WIDTH', 'HEIGHT'}.issubset(vals):
+        return None
+    x, y, w, h = even_rect(vals['X'], vals['Y'], vals['WIDTH'], vals['HEIGHT'],
+                           mon_x, mon_y, mon_w, mon_h)
+    return (x, y, w, h) if w >= 16 and h >= 16 else None
+
+
+def format_elapsed(seconds):
+    total = max(0, int(seconds))
+    return f'{total // 60:02d}:{total % 60:02d}'
+
+
+ROMAN_TO_NUM = {
+    'I': '1', 'II': '2', 'III': '3', 'IV': '4', 'V': '5',
+    'VI': '6', 'VII': '7', 'VIII': '8', 'IX': '9', 'X': '10',
+}
+
+
+def probe_ram():
+    """Return RAM usage percentage from /proc/meminfo."""
+    try:
+        info = {}
+        for line in Path('/proc/meminfo').read_text().splitlines():
+            key, val = line.split(':', 1)
+            if key in ('MemTotal', 'MemAvailable'):
+                info[key] = int(val.split()[0])
+                if len(info) == 2:
+                    break
+        total = info.get('MemTotal', 0)
+        avail = info.get('MemAvailable', 0)
+        if total > 0:
+            return round((total - avail) * 100 / total)
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def probe_battery():
+    """Return (percent, charging) from /sys/class/power_supply/BAT*."""
+    for bat in sorted(Path('/sys/class/power_supply').glob('BAT*')):
+        try:
+            cap = int((bat / 'capacity').read_text().strip())
+            status = (bat / 'status').read_text().strip()
+            return cap, status == 'Charging'
+        except (OSError, ValueError):
+            continue
+    return None, False
+
+
+def probe_wifi():
+    """Return True if any wireless interface is up."""
+    for iface in sorted(Path('/sys/class/net').glob('wl*')):
+        try:
+            if (iface / 'operstate').read_text().strip() == 'up':
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def probe_volume():
+    """Return (percent, muted) for default audio sink."""
+    try:
+        out = subprocess.check_output(
+            ['wpctl', 'get-volume', '@DEFAULT_AUDIO_SINK@'],
+            text=True, stderr=subprocess.DEVNULL, timeout=0.6,
+        ).strip()
+        parts = out.split()
+        val = float(parts[1]) if len(parts) >= 2 else 0.0
+        return round(val * 100), '[MUTED]' in out
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None, False
+
+
+def format_window_context(class_name, instance_name, title):
+    """Build a concise label from WM class/instance/title (handles VS Code files & Chrome clones)."""
+    cls = (class_name or '').strip()
+    inst = (instance_name or '').strip()
+    ttl = (title or '').strip()
+    cls_low = cls.casefold()
+
+    if 'vscode' in cls_low or cls_low == 'code':
+        part = ttl.split(' - ')[0].lstrip('● ').strip() if ttl else ''
+        return f'󰨞  {part}' if part else 'VS Code'
+    if 'obsidian' in cls_low:
+        part = ttl.split(' - ')[0].strip() if ttl else ''
+        return f'󰠮  {part}' if part else 'Obsidian'
+    if cls_low == 'google-chrome':
+        clean = ttl[:-16].strip() if ttl.endswith(' - Google Chrome') else ttl
+        if inst.casefold() != 'google-chrome':
+            return clean or inst or 'WebApp'
+        return f'  {clean}' if clean else 'Chrome'
+    return (cls.split('.')[-1] if cls else ttl) or ''
+
+
+def probe_workspace():
+    """Return (workspace_num, context_label) from bspwm + focused window title."""
+    ws = ''
+    ctx = ''
+    try:
+        name = subprocess.check_output(
+            ['bspc', 'query', '-D', '-d', 'focused', '--names'],
+            text=True, stderr=subprocess.DEVNULL, timeout=0.4,
+        ).strip()
+        ws = ROMAN_TO_NUM.get(name, name)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        raw = subprocess.check_output(
+            ['bspc', 'query', '-T', '-n', 'focused'],
+            text=True, stderr=subprocess.DEVNULL, timeout=0.4,
+        )
+        node = json.loads(raw)
+        client = node.get('client') or {}
+        nid = node.get('id')
+        title = ''
+        if nid:
+            try:
+                title = subprocess.check_output(
+                    ['xdotool', 'getwindowname', str(nid)],
+                    text=True, stderr=subprocess.DEVNULL, timeout=0.3,
+                ).strip()
+            except (OSError, subprocess.SubprocessError):
+                pass
+        ctx = format_window_context(
+            client.get('className', ''), client.get('instanceName', ''), title,
+        )
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+    return ws, ctx
+
+
+def probe_mic():
+    """Return (active, muted) for PipeWire/PulseAudio microphone."""
+    active = False
+    muted = False
+    try:
+        out = subprocess.check_output(
+            ['pactl', 'list', 'short', 'source-outputs'],
+            text=True, stderr=subprocess.DEVNULL, timeout=0.6,
+        )
+        active = bool(out.strip())
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        out = subprocess.check_output(
+            ['wpctl', 'get-volume', '@DEFAULT_AUDIO_SOURCE@'],
+            text=True, stderr=subprocess.DEVNULL, timeout=0.6,
+        )
+        muted = '[MUTED]' in out
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return active, muted
+
+
+def probe_camera(dev=VIDEO_DEV):
+    """Return set of PIDs currently holding the camera device."""
+    if not Path(dev).exists():
+        return set()
+    try:
+        proc = subprocess.run(
+            ['fuser', dev], text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=0.6,
+        )
+        if proc.returncode != 0:
+            return set()
+        return {int(tok) for tok in proc.stdout.split() if tok.isdigit()}
+    except (OSError, subprocess.SubprocessError):
+        return set()
+
+
+def probe_kew():
+    """Return (active, playing, title_artist) from playerctl for kew."""
+    try:
+        status = subprocess.check_output(
+            ['playerctl', '-p', 'kew', 'status'],
+            text=True, stderr=subprocess.DEVNULL, timeout=0.6,
+        ).strip()
+    except (OSError, subprocess.SubprocessError):
+        return False, False, ''
+    if status not in ('Playing', 'Paused'):
+        return False, False, ''
+    try:
+        meta = subprocess.check_output(
+            ['playerctl', '-p', 'kew', 'metadata', '--format', '{{title}} - {{artist}}'],
+            text=True, stderr=subprocess.DEVNULL, timeout=0.6,
+        ).strip().strip(' -')
+    except (OSError, subprocess.SubprocessError):
+        meta = 'kew'
+    return True, status == 'Playing', meta or 'kew'
+
+
+CSS = """
+window {
+    background-color: transparent;
+    box-shadow: none;
+}
+scrolledwindow.island-clip, scrolledwindow.island-clip > viewport {
+    background-color: transparent;
+    border: 0;
+    box-shadow: none;
+}
+.island-inner {
+    padding: 0 14px;
+    color: #F4F4F5;
+    font-family: "Noto Sans", "JetBrainsMono Nerd Font", sans-serif;
+}
+.top-row {
+    min-height: 41px;
+}
+.bottom-row {
+    min-height: 36px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 10px 0;
+}
+.media-row {
+    min-height: 32px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 6px 0 8px 0;
+}
+.user-label {
+    color: #D4D4D8;
+    font-size: 12px;
+    font-weight: 600;
+}
+.clock-label {
+    color: #FFFFFF;
+    font-size: 13px;
+    font-weight: 700;
+}
+.date-label {
+    color: #A1A1AA;
+    font-size: 12px;
+}
+.pill {
+    border-radius: 999px;
+    padding: 2px 9px;
+    font-size: 11px;
+    font-weight: 600;
+}
+.pill-mic {
+    background-color: rgba(243, 139, 168, 0.18);
+    color: #F38BA8;
+}
+.pill-cam {
+    background-color: rgba(166, 227, 161, 0.18);
+    color: #A6E3A1;
+}
+.pill-kew {
+    background-color: rgba(180, 190, 254, 0.18);
+    color: #B4BEFE;
+}
+.pill-rec {
+    background-color: rgba(243, 139, 168, 0.26);
+    color: #F38BA8;
+}
+.pill-ctx {
+    background-color: rgba(255, 255, 255, 0.07);
+    color: #D4D4D8;
+}
+.stat-label {
+    color: #A1A1AA;
+    font-size: 11px;
+    font-weight: 600;
+}
+.stat-low {
+    color: #F38BA8;
+}
+.stat-charge {
+    color: #A6E3A1;
+}
+button.ctrl-btn {
+    background-color: rgba(255, 255, 255, 0.08);
+    background-image: none;
+    color: #F4F4F5;
+    border: 0;
+    border-radius: 999px;
+    box-shadow: none;
+    padding: 4px 12px;
+    min-height: 26px;
+    min-width: 28px;
+    font-size: 12px;
+    font-weight: 600;
+}
+button.top-btn {
+    padding: 2px 10px;
+    min-height: 24px;
+}
+button.ctrl-btn:hover {
+    background-color: rgba(255, 255, 255, 0.16);
+}
+button.cam-on {
+    background-color: rgba(166, 227, 161, 0.24);
+    color: #A6E3A1;
+}
+button.cam-on:hover {
+    background-color: rgba(166, 227, 161, 0.34);
+}
+button.mic-muted, button.rec-on {
+    background-color: rgba(243, 139, 168, 0.24);
+    color: #F38BA8;
+}
+button.rec-on:hover {
+    background-color: rgba(243, 139, 168, 0.36);
+}
+.kew-title {
+    color: #E4E4E7;
+    font-size: 12px;
+    font-weight: 600;
+}
+"""
+
+
+class DynamicIsland:
+    def __init__(self):
+        self.user = getpass.getuser()
+        self.visible = False
+        self.expanded = False
+        self.show_progress = 0.0
+        self.show_vel = 0.0
+        self.show_target = 0.0
+        self.expand_progress = 0.0
+        self.expand_vel = 0.0
+        self.expand_target = 0.0
+        self.media_active = False
+        self.media_progress = 0.0
+        self.media_vel = 0.0
+        self.media_target = 0.0
+        self._last_tick_us = 0
+        self.tick_id = None
+        self.leave_timer = None
+        self.poll_id = None
+        self._probing = False
+        self.cam_proc = None
+        self.rec_proc = None
+        self.rec_started = 0.0
+        self.rec_path = None
+        self._picking_record = False
+        self.socket = None
+        self.lock = None
+        self.loop = None
+        self.window = None
+        self.canvas_w = EXPANDED_W
+        self._last_window_pos = None
+        self._last_box_rect = None
+
+    def build_ui(self):
+        self.window = Gtk.Window()
+        self.window.set_title(TITLE)
+        self.window.set_decorated(False)
+        self.window.set_resizable(False)
+        self.window.set_focusable(False)
+
+        css = Gtk.CssProvider()
+        css.load_from_data(CSS.encode())
+        Gtk.StyleContext.add_provider_for_display(
+            self.window.get_display(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION,
+        )
+
+        # Fixed transparent canvas (750x100) so X11 never resizes during animations.
+        self.overlay = Gtk.Overlay()
+        self.overlay.set_overflow(Gtk.Overflow.HIDDEN)
+
+        # Subpixel Cairo backdrop renders the notch smoothly at native refresh rate.
+        self.backdrop = Gtk.DrawingArea()
+        self.backdrop.set_draw_func(self._draw_backdrop)
+        self.overlay.set_child(self.backdrop)
+
+        self.stage = Gtk.Fixed()
+        self.stage.set_overflow(Gtk.Overflow.HIDDEN)
+        self.overlay.add_overlay(self.stage)
+
+        # Clipped transparent container holding the interactive widgets.
+        self.island = Gtk.ScrolledWindow()
+        self.island.add_css_class('island-clip')
+        self.island.set_policy(Gtk.PolicyType.EXTERNAL, Gtk.PolicyType.EXTERNAL)
+        self.island.set_propagate_natural_width(False)
+        self.island.set_propagate_natural_height(False)
+        self.island.set_has_frame(False)
+        self.island.set_overflow(Gtk.Overflow.HIDDEN)
+        self.island.set_cursor_from_name('default')
+
+        self.inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        self.inner.add_css_class('island-inner')
+
+        # Top row (600x42 collapsed)
+        top = Gtk.CenterBox()
+        top.add_css_class('top-row')
+        top.set_hexpand(True)
+
+        self.user_label = Gtk.Label(label=f'  {self.user}')
+        self.user_label.add_css_class('user-label')
+        top.set_start_widget(self.user_label)
+
+        pills = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        pills.set_halign(Gtk.Align.CENTER)
+        pills.set_valign(Gtk.Align.CENTER)
+
+        self.mic_pill = Gtk.Label(label='󰍬  Mic')
+        self.mic_pill.add_css_class('pill')
+        self.mic_pill.add_css_class('pill-mic')
+        self.mic_pill.set_visible(False)
+
+        self.cam_pill = Gtk.Label(label='󰄀  Cam')
+        self.cam_pill.add_css_class('pill')
+        self.cam_pill.add_css_class('pill-cam')
+        self.cam_pill.set_visible(False)
+
+        self.kew_pill = Gtk.Label(label='')
+        self.kew_pill.add_css_class('pill')
+        self.kew_pill.add_css_class('pill-kew')
+        self.kew_pill.set_visible(False)
+
+        self.rec_pill = Gtk.Label(label='')
+        self.rec_pill.add_css_class('pill')
+        self.rec_pill.add_css_class('pill-rec')
+        self.rec_pill.set_visible(False)
+
+        self.ctx_pill = Gtk.Label(label='')
+        self.ctx_pill.add_css_class('pill')
+        self.ctx_pill.add_css_class('pill-ctx')
+        self.ctx_pill.set_visible(False)
+
+        for w in (self.ctx_pill, self.rec_pill, self.mic_pill, self.cam_pill, self.kew_pill):
+            pills.append(w)
+        top.set_center_widget(pills)
+
+        right = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        right.set_valign(Gtk.Align.CENTER)
+
+        self.wifi_label = Gtk.Label(label='')
+        self.wifi_label.add_css_class('stat-label')
+
+        self.vol_label = Gtk.Label(label='')
+        self.vol_label.add_css_class('stat-label')
+        self.vol_label.set_cursor_from_name('pointer')
+        vol_scroll = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL)
+        vol_scroll.connect('scroll', self._on_vol_scroll)
+        self.vol_label.add_controller(vol_scroll)
+        vol_click = Gtk.GestureClick()
+        vol_click.connect('pressed', lambda *_: self._vol_cmd(['set-mute', '@DEFAULT_AUDIO_SINK@', 'toggle']))
+        self.vol_label.add_controller(vol_click)
+
+        self.bat_label = Gtk.Label(label='')
+        self.bat_label.add_css_class('stat-label')
+
+        self.clock_label = Gtk.Label(label=time.strftime('%H:%M'))
+        self.clock_label.add_css_class('clock-label')
+
+        self.cam_btn = Gtk.Button(label='')
+        self.cam_btn.add_css_class('ctrl-btn')
+        self.cam_btn.add_css_class('top-btn')
+        self.cam_btn.set_focusable(False)
+        self.cam_btn.set_cursor_from_name('pointer')
+        self.cam_btn.connect('clicked', lambda *_: self.toggle_live_cam())
+
+        for w in (self.wifi_label, self.vol_label, self.bat_label, self.clock_label, self.cam_btn):
+            right.append(w)
+        top.set_end_widget(right)
+        self.inner.append(top)
+
+        # Bottom row (expanded 750x100: date, RAM, mic/record/capture controls)
+        self.bottom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+        self.bottom.add_css_class('bottom-row')
+        self.bottom.set_valign(Gtk.Align.CENTER)
+        self.bottom.set_opacity(0.0)
+
+        self.date_label = Gtk.Label(label='')
+        self.date_label.add_css_class('date-label')
+        self.date_label.set_halign(Gtk.Align.START)
+
+        self.ram_label = Gtk.Label(label='')
+        self.ram_label.add_css_class('stat-label')
+
+        spacer = Gtk.Box()
+        spacer.set_hexpand(True)
+
+        self.mic_btn = self._btn('󰍬  Mute', self.toggle_mic_mute)
+        self.rec_btn = self._btn('󰑋  Record', self.toggle_screen_record)
+        self.cam_exp_btn = self._btn('   Capture', self.toggle_live_cam)
+
+        for w in (self.date_label, self.ram_label, spacer, self.mic_btn, self.rec_btn, self.cam_exp_btn):
+            self.bottom.append(w)
+        self.inner.append(self.bottom)
+
+        # Dedicated 3rd row (750x148) shown only when kew is active for media playback
+        self.kew_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self.kew_row.add_css_class('media-row')
+        self.kew_row.set_valign(Gtk.Align.CENTER)
+        self.kew_row.set_visible(False)
+        self.kew_row.set_opacity(0.0)
+
+        self.kew_full_label = Gtk.Label(label='')
+        self.kew_full_label.add_css_class('kew-title')
+        self.kew_full_label.set_halign(Gtk.Align.START)
+        self.kew_full_label.set_hexpand(True)
+
+        self.kew_prev_btn = self._btn('󰒮', lambda: self._kew_cmd('previous'))
+        self.kew_play_btn = self._btn('󰏤', lambda: self._kew_cmd('play-pause'))
+        self.kew_next_btn = self._btn('󰒭', lambda: self._kew_cmd('next'))
+
+        for w in (self.kew_full_label, self.kew_prev_btn, self.kew_play_btn, self.kew_next_btn):
+            self.kew_row.append(w)
+        self.inner.append(self.kew_row)
+
+        self.island.set_child(self.inner)
+        self.stage.put(self.island, 0, 0)
+
+        # Hover on the window (clipped to notch by X11 input region) switches collapsed/expanded.
+        motion = Gtk.EventControllerMotion()
+        motion.connect('enter', self.on_enter)
+        motion.connect('leave', self.on_leave)
+        self.overlay.add_controller(motion)
+
+        self.window.set_child(self.overlay)
+        self.window.connect('close-request', lambda *_: True)
+        self.window.realize()
+        self.position_canvas(force=True)
+        self.layout_island()
+        self.window.set_visible(False)
+        self.refresh_status(force=True)
+        self.poll_id = GLib.timeout_add(POLL_MS, self.refresh_status)
+
+    def _btn(self, label, callback):
+        btn = Gtk.Button(label=label)
+        btn.add_css_class('ctrl-btn')
+        btn.set_focusable(False)
+        btn.set_cursor_from_name('pointer')
+        btn.connect('clicked', lambda *_: callback())
+        return btn
+
+    def _kew_cmd(self, action):
+        subprocess.Popen(
+            ['playerctl', '-p', 'kew', action],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        GLib.timeout_add(150, self._refresh_once)
+
+    def toggle_mic_mute(self):
+        subprocess.Popen(
+            ['wpctl', 'set-mute', '@DEFAULT_AUDIO_SOURCE@', 'toggle'],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        GLib.timeout_add(150, self._refresh_once)
+
+    def _vol_cmd(self, args):
+        subprocess.Popen(
+            ['wpctl', *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        GLib.timeout_add(120, self._refresh_once)
+
+    def _on_vol_scroll(self, _ctrl, _dx, dy):
+        step = '5%+' if dy < 0 else '5%-'
+        self._vol_cmd(['set-volume', '-l', '1.0', '@DEFAULT_AUDIO_SINK@', step])
+        return True
+
+    def _cam_proc_alive(self):
+        if self.cam_proc is None:
+            return False
+        if self.cam_proc.poll() is not None:
+            self.cam_proc = None
+            return False
+        return True
+
+    def _rec_proc_alive(self):
+        if self.rec_proc is None:
+            return False
+        if self.rec_proc.poll() is not None:
+            self.rec_proc = None
+            self.rec_started = 0.0
+            return False
+        return True
+
+    def _notify(self, title, body=''):
+        subprocess.Popen(
+            ['notify-send', '-a', 'DynamicIsland', title, body],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+
+    def toggle_screen_record(self):
+        if self._rec_proc_alive():
+            proc = self.rec_proc
+            saved = self.rec_path
+            self.rec_proc = None
+            self.rec_started = 0.0
+            self.rec_path = None
+            try:
+                # SIGINT lets ffmpeg finalize the MP4 container cleanly.
+                proc.send_signal(signal.SIGINT)
+                GLib.timeout_add(3000, self._reap_proc, proc)
+            except OSError:
+                pass
+            if saved:
+                self._notify('Đã dừng quay màn hình', str(saved))
+            self.refresh_status(force=True)
+            return
+
+        if self._picking_record:
+            return
+        self._picking_record = True
+        geo = self.monitor_geometry()
+        mon = (geo.x, geo.y, geo.width, geo.height)
+        threading.Thread(target=self._record_menu_worker, args=(mon,), daemon=True).start()
+
+    def _record_menu_worker(self, mon):
+        area_idx = rofi_pick('Quay màn hình', [
+            '󰍹  Toàn màn hình',
+            '󰆞  Chọn vùng tự do',
+            '󰖯  Chọn cửa sổ',
+        ])
+        if area_idx is None:
+            GLib.idle_add(self._finish_record_pick, None, None)
+            return
+        audio_idx = rofi_pick('Âm thanh', [
+            '󰖁  Không âm thanh',
+            '󰕾  Âm thanh hệ thống',
+            '󰍬  Micro',
+            '󰋋  Hệ thống + Micro',
+        ])
+        if audio_idx is None:
+            GLib.idle_add(self._finish_record_pick, None, None)
+            return
+        audio = ('none', 'system', 'mic', 'both')[audio_idx]
+        if area_idx == 0:
+            GLib.idle_add(self._finish_record_pick, mon, audio)
+        elif area_idx == 1:
+            GLib.idle_add(self._open_region_picker, mon, audio)
+        else:
+            rect = pick_window_rect(*mon)
+            GLib.idle_add(self._finish_record_pick, rect, audio)
+
+    def _open_region_picker(self, mon, audio):
+        mon_x, mon_y, mon_w, mon_h = mon
+        overlay = Gtk.Window()
+        overlay.set_title(REGION_TITLE)
+        overlay.set_decorated(False)
+        overlay.set_resizable(False)
+        overlay.set_default_size(mon_w, mon_h)
+        overlay.set_size_request(mon_w, mon_h)
+
+        area = Gtk.DrawingArea()
+        area.set_cursor_from_name('crosshair')
+        state = {'start': None, 'curr': None, 'done': False}
+
+        def finish(rect):
+            if state['done']:
+                return
+            state['done'] = True
+            overlay.close()
+            self._finish_record_pick(rect, audio)
+
+        def draw(_area, cr, width, height):
+            cr.set_source_rgba(0.04, 0.04, 0.07, 0.35)
+            cr.rectangle(0, 0, width, height)
+            cr.fill()
+            if state['start'] and state['curr']:
+                x0, y0 = state['start']
+                x1, y1 = state['curr']
+                rx, ry = min(x0, x1), min(y0, y1)
+                rw, rh = abs(x1 - x0), abs(y1 - y0)
+                cr.set_operator(cairo.OPERATOR_CLEAR)
+                cr.rectangle(rx, ry, rw, rh)
+                cr.fill()
+                cr.set_operator(cairo.OPERATOR_OVER)
+                cr.set_source_rgba(0.71, 0.75, 1.0, 0.95)
+                cr.set_line_width(2)
+                cr.rectangle(rx + 1, ry + 1, max(0, rw - 2), max(0, rh - 2))
+                cr.stroke()
+                if rw > 40 and rh > 20:
+                    cr.set_source_rgba(0.04, 0.04, 0.07, 0.85)
+                    cr.rectangle(rx + 6, ry + 6, 86, 22)
+                    cr.fill()
+                    cr.set_source_rgba(0.96, 0.96, 0.96, 1.0)
+                    cr.set_font_size(12)
+                    cr.move_to(rx + 12, ry + 21)
+                    cr.show_text(f'{int(rw) & ~1}x{int(rh) & ~1}')
+
+        area.set_draw_func(draw)
+
+        drag = Gtk.GestureDrag()
+        drag.set_button(1)
+        drag.connect('drag-begin', lambda _g, x, y: (state.update(start=(x, y), curr=(x, y)), area.queue_draw()))
+        drag.connect('drag-update', lambda _g, dx, dy: (
+            state.update(curr=(state['start'][0] + dx, state['start'][1] + dy)),
+            area.queue_draw(),
+        ))
+
+        def on_end(_g, dx, dy):
+            if not state['start']:
+                finish(None)
+                return
+            x0, y0 = state['start']
+            x1, y1 = x0 + dx, y0 + dy
+            x, y, w, h = even_rect(
+                mon_x + min(x0, x1), mon_y + min(y0, y1), abs(x1 - x0), abs(y1 - y0),
+                mon_x, mon_y, mon_w, mon_h,
+            )
+            finish((x, y, w, h) if w >= 16 and h >= 16 else None)
+
+        drag.connect('drag-end', on_end)
+        area.add_controller(drag)
+
+        rclick = Gtk.GestureClick()
+        rclick.set_button(3)
+        rclick.connect('pressed', lambda *_: finish(None))
+        area.add_controller(rclick)
+
+        keys = Gtk.EventControllerKey()
+        keys.connect('key-pressed', lambda _c, keyval, *_: (finish(None), True)[1] if keyval == 65307 else False)
+        overlay.add_controller(keys)
+
+        overlay.set_child(area)
+        overlay.realize()
+        overlay.present()
+        surface = overlay.get_surface()
+        if surface is not None:
+            xid = str(surface.get_xid())
+            subprocess.run(
+                ['xdotool', 'windowmove', xid, str(mon_x), str(mon_y), 'windowraise', xid],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+            )
+        return False
+
+    def _finish_record_pick(self, rect, audio):
+        self._picking_record = False
+        if not rect or not audio:
+            return False
+        self._start_screen_record(rect, audio)
+        return False
+
+    def _start_screen_record(self, rect, audio):
+        x, y, w, h = rect
+        videos = Path.home() / 'Videos'
+        videos.mkdir(parents=True, exist_ok=True)
+        out = videos / time.strftime('rec_%Y%m%d_%H%M%S.mp4')
+        try:
+            self.rec_proc = subprocess.Popen(
+                screen_record_command(x, y, w, h, out, audio=audio),
+                start_new_session=True,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            self.rec_started = time.monotonic()
+            self.rec_path = out
+            audio_names = {'none': 'không tiếng', 'system': 'hệ thống', 'mic': 'mic', 'both': 'hệ thống + mic'}
+            self._notify('Đang quay màn hình', f'{w}×{h} ({audio_names[audio]}) → {out.name}')
+        except OSError:
+            self.rec_proc = None
+            self.rec_started = 0.0
+            self.rec_path = None
+        self.refresh_status(force=True)
+
+    def toggle_live_cam(self):
+        if self._cam_proc_alive():
+            proc = self.cam_proc
+            self.cam_proc = None
+            try:
+                proc.terminate()
+                GLib.timeout_add(1000, self._reap_proc, proc)
+            except OSError:
+                pass
+            self.refresh_status(force=True)
+            return
+
+        if not Path(VIDEO_DEV).exists() or probe_camera():
+            self.refresh_status(force=True)
+            return
+
+        Path(Path.home() / 'Pictures').mkdir(parents=True, exist_ok=True)
+        try:
+            self.cam_proc = subprocess.Popen(
+                live_cam_command(),
+                start_new_session=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError:
+            self.cam_proc = None
+        GLib.timeout_add(250, self._refresh_once)
+
+    def _reap_proc(self, proc):
+        if proc.poll() is None:
+            try:
+                proc.kill()
+            except OSError:
+                pass
+        return False
+
+    def _refresh_once(self):
+        self.refresh_status(force=True)
+        return False
+
+    def refresh_status(self, force=False):
+        if not force and not self.visible:
+            return True
+        now = time.localtime()
+        self.clock_label.set_text(time.strftime('%H:%M', now))
+        self.date_label.set_text(time.strftime('%a, %d/%m/%Y', now))
+
+        # Run subprocess probes off the GTK main thread so hover animations never stutter.
+        if self._probing:
+            return True
+        self._probing = True
+        cam_live = self._cam_proc_alive()
+        rec_active = self._rec_proc_alive()
+        rec_elapsed = format_elapsed(time.monotonic() - self.rec_started) if rec_active else ''
+        threading.Thread(
+            target=self._probe_worker, args=(cam_live, rec_active, rec_elapsed), daemon=True,
+        ).start()
+        return True
+
+    def _probe_worker(self, cam_live, rec_active, rec_elapsed):
+        mic_active, mic_muted = probe_mic()
+        cam_pids = probe_camera()
+        kew_active, kew_playing, kew_text = probe_kew()
+        bat_pct, bat_charging = probe_battery()
+        ram_pct = probe_ram()
+        wifi_up = probe_wifi()
+        vol_pct, vol_muted = probe_volume()
+        ws_num, active_app = probe_workspace()
+        GLib.idle_add(
+            self._apply_status,
+            mic_active, mic_muted, bool(cam_pids), cam_live,
+            rec_active, rec_elapsed, kew_active, kew_playing, kew_text,
+            bat_pct, bat_charging, ram_pct, wifi_up, vol_pct, vol_muted, ws_num, active_app,
+        )
+
+    def _apply_status(self, mic_active, mic_muted, cam_has_pids, cam_live,
+                      rec_active, rec_elapsed, kew_active, kew_playing, kew_text,
+                      bat_pct, bat_charging, ram_pct, wifi_up, vol_pct, vol_muted, ws_num, active_app):
+        self._probing = False
+        cam_active = cam_has_pids or cam_live
+        cam_busy = cam_has_pids and not cam_live
+        any_active = rec_active or mic_active or cam_active or kew_active
+
+        # Idle center pill: current bspwm workspace number + active file/app context
+        if not any_active and (ws_num or active_app):
+            ctx = f'{ws_num} · {truncate_text(active_app, 18)}' if active_app else f'WS {ws_num}'
+            self.ctx_pill.set_text(ctx)
+            self.ctx_pill.set_visible(True)
+        else:
+            self.ctx_pill.set_visible(False)
+
+        # Compact laptop status (Wi-Fi, Volume, Battery)
+        self.wifi_label.set_text('󰤨' if wifi_up else '󰤭')
+        if vol_pct is not None:
+            v_icon = '󰖁' if (vol_muted or vol_pct == 0) else ('󰕾' if vol_pct >= 50 else '󰖀')
+            self.vol_label.set_text(f'{v_icon}  {vol_pct}%')
+            self.vol_label.set_visible(True)
+        else:
+            self.vol_label.set_visible(False)
+
+        if bat_pct is not None:
+            b_icon = '󰂄' if bat_charging else ('󰁹' if bat_pct >= 80 else ('󰁾' if bat_pct >= 30 else '󰁺'))
+            self.bat_label.set_text(f'{b_icon}  {bat_pct}%')
+            self.bat_label.set_visible(True)
+            self.bat_label.remove_css_class('stat-low')
+            self.bat_label.remove_css_class('stat-charge')
+            if bat_charging:
+                self.bat_label.add_css_class('stat-charge')
+            elif bat_pct <= 20:
+                self.bat_label.add_css_class('stat-low')
+        else:
+            self.bat_label.set_visible(False)
+
+        if ram_pct is not None:
+            self.ram_label.set_text(f'   {ram_pct}%')
+            self.ram_label.set_visible(True)
+            if ram_pct >= 85:
+                self.ram_label.add_css_class('stat-low')
+            else:
+                self.ram_label.remove_css_class('stat-low')
+        else:
+            self.ram_label.set_visible(False)
+
+        self.rec_pill.set_visible(rec_active)
+        if rec_active:
+            self.rec_pill.set_text(f'󰑋  {rec_elapsed}')
+
+        self.mic_pill.set_visible(mic_active)
+        if mic_active:
+            self.mic_pill.set_text('󰍭  Muted' if mic_muted else '󰍬  Mic')
+
+        self.cam_pill.set_visible(cam_active)
+        if cam_active:
+            self.cam_pill.set_text('󰄀  Capture' if cam_live else '󰄀  Cam')
+
+        self.kew_pill.set_visible(kew_active)
+        if kew_active:
+            icon = '' if kew_playing else '󰏤'
+            self.kew_pill.set_text(f'{icon}  {truncate_text(kew_text, 18)}')
+
+        self.kew_row.set_visible(kew_active)
+        if kew_active:
+            self.kew_play_btn.set_label('󰏤' if kew_playing else '󰐊')
+            self.kew_full_label.set_text(f'   {truncate_text(kew_text, 48)}')
+        if kew_active != self.media_active:
+            self.media_active = kew_active
+            if self.visible and self.expanded:
+                self.animate(target_media=1.0 if kew_active else 0.0)
+            else:
+                self.media_target = 1.0 if kew_active else 0.0
+                self.media_progress = self.media_target
+                self.media_vel = 0.0
+
+        self.mic_btn.set_label('󰍭  Unmute' if mic_muted else '󰍬  Mute')
+        if mic_muted:
+            self.mic_btn.add_css_class('mic-muted')
+        else:
+            self.mic_btn.remove_css_class('mic-muted')
+
+        if rec_active:
+            self.rec_btn.add_css_class('rec-on')
+            self.rec_btn.set_label(f'󰓛  {rec_elapsed}')
+        else:
+            self.rec_btn.remove_css_class('rec-on')
+            self.rec_btn.set_label('󰑋  Record')
+
+        if cam_live:
+            self.cam_btn.add_css_class('cam-on')
+            self.cam_exp_btn.add_css_class('cam-on')
+            self.cam_exp_btn.set_label('   Capture: ON')
+        else:
+            self.cam_btn.remove_css_class('cam-on')
+            self.cam_exp_btn.remove_css_class('cam-on')
+            self.cam_exp_btn.set_label('   Cam bận' if cam_busy else '   Capture')
+
+        return False
+
+    def on_enter(self, *_args):
+        if self.leave_timer is not None:
+            GLib.source_remove(self.leave_timer)
+            self.leave_timer = None
+        if self.visible and not self.expanded:
+            self.set_expanded(True)
+
+    def on_leave(self, *_args):
+        if self.visible and self.expanded and self.leave_timer is None:
+            self.leave_timer = GLib.timeout_add(LEAVE_DELAY_MS, self._auto_collapse)
+
+    def _auto_collapse(self):
+        self.leave_timer = None
+        if self.visible and self.expanded:
+            self.set_expanded(False)
+        return False
+
+    def monitor_geometry(self):
+        display = self.window.get_display()
+        monitors = display.get_monitors()
+        monitor = monitors.get_item(0)
+        try:
+            name = subprocess.check_output(
+                ['bspc', 'query', '-M', '-m', 'focused', '--names'],
+                text=True, stderr=subprocess.DEVNULL, timeout=0.4,
+            ).strip()
+            for i in range(monitors.get_n_items()):
+                cand = monitors.get_item(i)
+                if cand.get_connector() == name:
+                    monitor = cand
+                    break
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return monitor.get_geometry()
+
+    def position_canvas(self, force=False):
+        """Place the fixed transparent 750x100 window once; never called per animation frame."""
+        if not self.window:
+            return
+        geo = self.monitor_geometry()
+        x, y, w, h = canvas_geometry(geo.x, geo.y, geo.width)
+        self.canvas_w = w
+        if force or self._last_window_pos != (x, y, w, h):
+            self._last_window_pos = (x, y, w, h)
+            self.window.set_default_size(w, h)
+            self.window.set_size_request(w, h)
+            self.overlay.set_size_request(w, h)
+            self.backdrop.set_size_request(w, h)
+            self.stage.set_size_request(w, h)
+        surface = self.window.get_surface()
+        if surface is not None:
+            xid = str(surface.get_xid())
+            subprocess.run(
+                ['xdotool', 'windowmove', xid, str(x), str(y), 'windowraise', xid],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+            )
+
+    def current_expanded_h(self):
+        m = max(0.0, min(1.0, self.media_progress))
+        return EXPANDED_H + (EXPANDED_MEDIA_H - EXPANDED_H) * m
+
+    def update_input_region(self, expanded_hit):
+        """Restrict X11 pointer/click hit area to the visible notch so transparent margins pass through."""
+        surface = self.window.get_surface() if self.window else None
+        if surface is None:
+            return
+        exp_h = EXPANDED_MEDIA_H if self.media_active else EXPANDED_H
+        x, _y, w, h = island_rect(self.canvas_w, 1.0 if expanded_hit else 0.0, 1.0, expanded_h=exp_h)
+        surface.set_input_region(cairo.Region(cairo.RectangleInt(x, 0, w, h)))
+
+    def _draw_backdrop(self, _area, cr, _width, _height):
+        e = max(0.0, min(1.05, self.expand_progress))
+        s = max(0.0, min(1.0, self.show_progress))
+        if s <= 0.001:
+            return
+        exp_h = self.current_expanded_h()
+        w = min(float(self.canvas_w), COLLAPSED_W + (EXPANDED_W - COLLAPSED_W) * e)
+        h = max(1.0, min(float(EXPANDED_MEDIA_H), COLLAPSED_H + (exp_h - COLLAPSED_H) * e))
+        x = max(0.0, (self.canvas_w - w) / 2.0)
+        y = -h * (1.0 - s)
+
+        draw_notch_path(cr, x, y, w, h, 18.0)
+        cr.set_source_rgba(0.043, 0.043, 0.063, 1.0)
+        cr.fill_preserve()
+        cr.set_source_rgba(1.0, 1.0, 1.0, 0.09)
+        cr.set_line_width(1.0)
+        cr.stroke()
+
+    def layout_island(self):
+        self.backdrop.queue_draw()
+        x, y, w, h = island_rect(
+            self.canvas_w, self.expand_progress, self.show_progress,
+            expanded_h=self.current_expanded_h(),
+        )
+        # Keep symmetric parity with canvas_w so left/right edges never wobble by 1px.
+        if (self.canvas_w - w) % 2 != 0 and w > COLLAPSED_W:
+            w -= 1
+            x = max(0, (self.canvas_w - w) // 2)
+        rect = (x, y, w, h)
+        if rect != self._last_box_rect:
+            self._last_box_rect = rect
+            self.island.set_size_request(w, h)
+            self.inner.set_size_request(w, -1)
+            self.stage.move(self.island, x, y)
+        fade = max(0.0, min(1.0, (self.expand_progress - 0.18) / 0.82))
+        self.bottom.set_opacity(fade)
+        self.kew_row.set_opacity(fade * max(0.0, min(1.0, self.media_progress)))
+
+    def animate(self, target_show=None, target_expand=None, target_media=None):
+        if self.leave_timer is not None:
+            GLib.source_remove(self.leave_timer)
+            self.leave_timer = None
+
+        if target_show is not None:
+            self.show_target = float(target_show)
+        if target_expand is not None:
+            self.expand_target = float(target_expand)
+        if target_media is not None:
+            self.media_target = float(target_media)
+
+        if self.show_target > 0.0 and not self.window.get_visible():
+            self.window.set_visible(True)
+            self.position_canvas(force=False)
+            self.update_input_region(self.expand_target > 0.5)
+        elif self.expand_target > 0.0:
+            self.update_input_region(True)
+
+        if self.tick_id is not None:
+            return
+        self._last_tick_us = 0
+
+        def tick(_widget, clock):
+            now_us = clock.get_frame_time()
+            dt = (now_us - self._last_tick_us) / 1_000_000.0 if self._last_tick_us else 1.0 / 60.0
+            self._last_tick_us = now_us
+
+            self.show_progress, self.show_vel, s_done = spring_step(
+                self.show_progress, self.show_vel, self.show_target, dt,
+            )
+            self.expand_progress, self.expand_vel, e_done = spring_step(
+                self.expand_progress, self.expand_vel, self.expand_target, dt,
+            )
+            self.media_progress, self.media_vel, m_done = spring_step(
+                self.media_progress, self.media_vel, self.media_target, dt,
+            )
+            self.layout_island()
+
+            if s_done and e_done and m_done:
+                self.tick_id = None
+                if self.show_target == 0.0:
+                    self.window.set_visible(False)
+                else:
+                    self.update_input_region(self.expand_target > 0.5)
+                return GLib.SOURCE_REMOVE
+            return GLib.SOURCE_CONTINUE
+
+        self.tick_id = self.window.add_tick_callback(tick)
+
+    def set_visible(self, show):
+        self.visible = bool(show)
+        if self.visible:
+            self.expanded = False
+            self.refresh_status(force=True)
+            self.update_input_region(False)
+            self.animate(target_show=1.0, target_expand=0.0, target_media=1.0 if self.media_active else 0.0)
+        else:
+            self.expanded = False
+            self.animate(target_show=0.0, target_expand=0.0)
+
+    def set_expanded(self, expand):
+        if not self.visible:
+            return
+        self.expanded = bool(expand)
+        if self.expanded:
+            self.refresh_status(force=True)
+        self.animate(
+            target_show=1.0,
+            target_expand=1.0 if self.expanded else 0.0,
+            target_media=1.0 if self.media_active else 0.0,
+        )
+
+    def command(self, value):
+        if value == b'T':
+            self.set_visible(not self.visible)
+        elif value == b'S':
+            self.set_visible(True)
+        elif value == b'H':
+            self.set_visible(False)
+        elif value == b'E':
+            if not self.visible:
+                self.visible = True
+            self.set_expanded(True)
+        elif value == b'C':
+            if self.visible:
+                self.set_expanded(False)
+        elif value == b'R':
+            self.toggle_screen_record()
+        elif value == b'Q' and self.loop is not None:
+            self.loop.quit()
+        elif value == b'P':
+            state = 'expanded' if (self.visible and self.expanded) else ('collapsed' if self.visible else 'hidden')
+            return f'READY {state}\n'.encode()
+        return b'OK\n'
+
+    def serve(self):
+        runtime_init()
+        try:
+            self.lock = LOCK.open('w')
+            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except (OSError, BlockingIOError):
+            return False
+        if SOCKET.exists():
+            SOCKET.unlink()
+        self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.socket.bind(str(SOCKET))
+        os.chmod(SOCKET, 0o600)
+        self.socket.listen(8)
+        self.socket.setblocking(False)
+        GLib.io_add_watch(self.socket.fileno(), GLib.IO_IN, self.on_request)
+        return True
+
+    def on_request(self, _fd, _condition):
+        try:
+            conn, _ = self.socket.accept()
+            value = conn.recv(1)
+            conn.sendall(self.command(value))
+            conn.close()
+        except OSError:
+            pass
+        return True
+
+    def shutdown(self):
+        if self._rec_proc_alive():
+            try:
+                self.rec_proc.send_signal(signal.SIGINT)
+                self.rec_proc.wait(timeout=3)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        if self.socket:
+            self.socket.close()
+        SOCKET.unlink(missing_ok=True)
+        LOCK.unlink(missing_ok=True)
+        if self.lock:
+            self.lock.close()
+            self.lock = None
+
+
+def daemon():
+    Gtk.init()
+    app = DynamicIsland()
+    app.build_ui()
+    if not app.serve():
+        return
+    app.loop = GLib.MainLoop()
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, app.loop.quit)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGINT, app.loop.quit)
+    try:
+        app.loop.run()
+    finally:
+        app.shutdown()
+
+
+def check():
+    print(f'GTK4/X11 runtime: OK ({COLLAPSED_W}x{COLLAPSED_H} -> {EXPANDED_W}x{EXPANDED_H})')
+    return 0
+
+
+if __name__ == '__main__':
+    if '--check' in sys.argv:
+        raise SystemExit(check())
+    if '--daemon' in sys.argv:
+        daemon()
+    else:
+        raise SystemExit('Use dynamic-island-toggle to control the daemon.')

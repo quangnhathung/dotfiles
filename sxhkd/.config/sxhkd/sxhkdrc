@@ -19,6 +19,14 @@ super + space
 super + d
 	~/.local/bin/mac-dock-toggle --toggle
 
+# Dynamic Island notch (toggle show/hide)
+super + i
+	~/.local/bin/dynamic-island-toggle --toggle
+
+# Screen recording (toggle via Dynamic Island)
+super + r
+	~/.local/bin/dynamic-island-toggle --record
+
 # make sxhkd reload its configuration file:
 super + Escape
 	pkill -USR1 -x sxhkd

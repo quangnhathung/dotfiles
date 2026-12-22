@@ -3,71 +3,81 @@
       xmlns:bookmark="http://www.freedesktop.org/standards/desktop-bookmarks"
       xmlns:mime="http://www.freedesktop.org/standards/shared-mime-info"
 >
-  <bookmark href="file:///home/quangnhathung/Downloads/zl" added="2026-12-17T11:12:13.140422Z" modified="2026-12-17T11:12:13.140452Z" visited="2026-12-17T11:12:13.140424Z">
+  <bookmark href="file:///home/quangnhathung/Pictures" added="2026-12-22T04:18:34.455771Z" modified="2026-12-22T04:18:34.455774Z" visited="2026-12-22T04:18:34.455772Z">
     <info>
       <metadata owner="http://freedesktop.org">
         <bookmark:applications>
-          <bookmark:application name="gthumb" exec="&apos;gthumb %u&apos;" modified="2026-12-17T11:12:13.140451Z" count="2"/>
+          <bookmark:application name="gthumb" exec="&apos;gthumb %u&apos;" modified="2026-12-22T04:18:34.455773Z" count="1"/>
         </bookmark:applications>
         <bookmark:private/>
       </metadata>
     </info>
   </bookmark>
-  <bookmark href="file:///home/quangnhathung/Downloads" added="2026-12-17T11:12:13.140431Z" modified="2026-12-17T11:12:13.140437Z" visited="2026-12-17T11:12:13.140431Z">
+  <bookmark href="file:///home/quangnhathung/Downloads/zl" added="2026-12-22T04:18:34.455774Z" modified="2026-12-22T04:18:34.455778Z" visited="2026-12-22T04:18:34.455775Z">
     <info>
       <metadata owner="http://freedesktop.org">
         <bookmark:applications>
-          <bookmark:application name="gthumb" exec="&apos;gthumb %u&apos;" modified="2026-12-17T11:12:13.140433Z" count="1"/>
+          <bookmark:application name="gthumb" exec="&apos;gthumb %u&apos;" modified="2026-12-22T04:18:34.455777Z" count="1"/>
         </bookmark:applications>
         <bookmark:private/>
       </metadata>
     </info>
   </bookmark>
-  <bookmark href="file:///home/quangnhathung/HungQuang_WorkSpace/Edumy" added="2026-12-17T11:12:13.140439Z" modified="2026-12-17T11:12:13.140442Z" visited="2026-12-17T11:12:13.140439Z">
+  <bookmark href="file:///home/quangnhathung/Downloads" added="2026-12-22T04:18:34.455778Z" modified="2026-12-22T04:18:34.455779Z" visited="2026-12-22T04:18:34.455778Z">
     <info>
       <metadata owner="http://freedesktop.org">
         <bookmark:applications>
-          <bookmark:application name="gthumb" exec="&apos;gthumb %u&apos;" modified="2026-12-17T11:12:13.140440Z" count="1"/>
+          <bookmark:application name="gthumb" exec="&apos;gthumb %u&apos;" modified="2026-12-22T04:18:34.455779Z" count="1"/>
         </bookmark:applications>
         <bookmark:private/>
       </metadata>
     </info>
   </bookmark>
-  <bookmark href="file:///home/quangnhathung/images/Wallpapers" added="2026-12-17T11:12:13.140443Z" modified="2026-12-17T11:12:13.140449Z" visited="2026-12-17T11:12:13.140444Z">
+  <bookmark href="file:///home/quangnhathung/HungQuang_WorkSpace/Edumy" added="2026-12-22T04:18:34.455780Z" modified="2026-12-22T04:18:34.455784Z" visited="2026-12-22T04:18:34.455780Z">
     <info>
       <metadata owner="http://freedesktop.org">
         <bookmark:applications>
-          <bookmark:application name="gthumb" exec="&apos;gthumb %u&apos;" modified="2026-12-17T11:12:13.140445Z" count="1"/>
+          <bookmark:application name="gthumb" exec="&apos;gthumb %u&apos;" modified="2026-12-22T04:18:34.455781Z" count="1"/>
         </bookmark:applications>
         <bookmark:private/>
       </metadata>
     </info>
   </bookmark>
-  <bookmark href="catalog:///Command%20Line.catalog" added="2026-12-17T11:12:13.140461Z" modified="2026-12-17T11:12:13.140469Z" visited="2026-12-17T11:12:13.140461Z">
+  <bookmark href="file:///home/quangnhathung/images/Wallpapers" added="2026-12-22T04:18:34.455784Z" modified="2026-12-22T04:18:34.455789Z" visited="2026-12-22T04:18:34.455784Z">
     <info>
       <metadata owner="http://freedesktop.org">
         <bookmark:applications>
-          <bookmark:application name="gthumb" exec="&apos;gthumb %u&apos;" modified="2026-12-17T11:12:13.140464Z" count="1"/>
+          <bookmark:application name="gthumb" exec="&apos;gthumb %u&apos;" modified="2026-12-22T04:18:34.455787Z" count="1"/>
         </bookmark:applications>
         <bookmark:private/>
       </metadata>
     </info>
   </bookmark>
-  <bookmark href="file:///home/quangnhathung/HungQuang_WorkSpace/Edumy/AIModule" added="2026-12-17T11:12:13.140471Z" modified="2026-12-17T11:12:13.140477Z" visited="2026-12-17T11:12:13.140472Z">
+  <bookmark href="catalog:///Command%20Line.catalog" added="2026-12-22T04:18:34.455793Z" modified="2026-12-22T04:18:34.455794Z" visited="2026-12-22T04:18:34.455793Z">
     <info>
       <metadata owner="http://freedesktop.org">
         <bookmark:applications>
-          <bookmark:application name="gthumb" exec="&apos;gthumb %u&apos;" modified="2026-12-17T11:12:13.140476Z" count="1"/>
+          <bookmark:application name="gthumb" exec="&apos;gthumb %u&apos;" modified="2026-12-22T04:18:34.455793Z" count="1"/>
         </bookmark:applications>
         <bookmark:private/>
       </metadata>
     </info>
   </bookmark>
-  <bookmark href="file:///home/quangnhathung/images/Screenshots" added="2026-12-17T11:12:13.140482Z" modified="2026-12-17T11:12:13.140484Z" visited="2026-12-17T11:12:13.140482Z">
+  <bookmark href="file:///home/quangnhathung/HungQuang_WorkSpace/Edumy/AIModule" added="2026-12-22T04:18:34.455795Z" modified="2026-12-22T04:18:34.455797Z" visited="2026-12-22T04:18:34.455795Z">
     <info>
       <metadata owner="http://freedesktop.org">
         <bookmark:applications>
-          <bookmark:application name="gthumb" exec="&apos;gthumb %u&apos;" modified="2026-12-17T11:12:13.140483Z" count="1"/>
+          <bookmark:application name="gthumb" exec="&apos;gthumb %u&apos;" modified="2026-12-22T04:18:34.455795Z" count="1"/>
+        </bookmark:applications>
+        <bookmark:private/>
+      </metadata>
+    </info>
+  </bookmark>
+  <bookmark href="file:///home/quangnhathung/images/Screenshots" added="2026-12-22T04:18:34.455799Z" modified="2026-12-22T04:18:34.455800Z" visited="2026-12-22T04:18:34.455799Z">
+    <info>
+      <metadata owner="http://freedesktop.org">
+        <bookmark:applications>
+          <bookmark:application name="gthumb" exec="&apos;gthumb %u&apos;" modified="2026-12-22T04:18:34.455800Z" count="1"/>
         </bookmark:applications>
         <bookmark:private/>
       </metadata>
