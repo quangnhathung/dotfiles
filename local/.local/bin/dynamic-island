@@ -1,5 +1,6 @@
 #!/usr/bin/env /usr/bin/python
 """GTK4/X11 Dynamic Island notch widget for bspwm."""
+import ctypes
 import fcntl
 import getpass
 import json
@@ -32,6 +33,21 @@ VIDEO_DEV = '/dev/video0'
 RUNTIME = Path(os.environ.get('XDG_RUNTIME_DIR', f'/tmp/dynamic-island-{os.getuid()}'))
 SOCKET = RUNTIME / 'dynamic-island.sock'
 LOCK = RUNTIME / 'daemon.lock'
+
+
+def _load_x11():
+    """Return (libX11, Display*) for fast in-process XRaiseWindow, or (None, None)."""
+    try:
+        lib = ctypes.CDLL('libX11.so.6')
+        lib.XOpenDisplay.argtypes = [ctypes.c_char_p]
+        lib.XOpenDisplay.restype = ctypes.c_void_p
+        lib.XRaiseWindow.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        lib.XFlush.argtypes = [ctypes.c_void_p]
+        lib.XCloseDisplay.argtypes = [ctypes.c_void_p]
+        dpy = lib.XOpenDisplay(None)
+        return (lib, dpy) if dpy else (None, None)
+    except OSError:
+        return None, None
 
 
 def runtime_init():
@@ -552,6 +568,9 @@ class DynamicIsland:
         self.rec_started = 0.0
         self.rec_path = None
         self._picking_record = False
+        self._x11_lib = None
+        self._x11_dpy = None
+        self._bspc_sub = None
         self.socket = None
         self.lock = None
         self.loop = None
@@ -744,6 +763,8 @@ class DynamicIsland:
         self.position_canvas(force=True)
         self.layout_island()
         self.window.set_visible(False)
+        self._x11_lib, self._x11_dpy = _load_x11()
+        self._start_raise_watcher()
         self.refresh_status(force=True)
         self.poll_id = GLib.timeout_add(POLL_MS, self.refresh_status)
 
@@ -1017,9 +1038,44 @@ class DynamicIsland:
         self.refresh_status(force=True)
         return False
 
+    def raise_window(self):
+        """Keep the unmanaged notch above all normal/floating bspwm windows."""
+        if not self.window or not self.visible or self._picking_record:
+            return False
+        surface = self.window.get_surface()
+        if surface is None:
+            return False
+        xid = surface.get_xid()
+        if self._x11_lib and self._x11_dpy:
+            self._x11_lib.XRaiseWindow(self._x11_dpy, xid)
+            self._x11_lib.XFlush(self._x11_dpy)
+        else:
+            subprocess.Popen(
+                ['xdotool', 'windowraise', str(xid)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        return False
+
+    def _start_raise_watcher(self):
+        """Re-raise immediately whenever bspwm opens, focuses, or restacks windows."""
+        def watch():
+            try:
+                self._bspc_sub = subprocess.Popen(
+                    ['bspc', 'subscribe', 'node_add', 'node_focus', 'desktop_focus', 'node_stack', 'node_state'],
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+                )
+                for _line in self._bspc_sub.stdout:
+                    if self.visible and not self._picking_record:
+                        GLib.idle_add(self.raise_window)
+            except OSError:
+                pass
+        threading.Thread(target=watch, daemon=True).start()
+
     def refresh_status(self, force=False):
         if not force and not self.visible:
             return True
+        if self.visible:
+            self.raise_window()
         now = time.localtime()
         self.clock_label.set_text(time.strftime('%H:%M', now))
         self.date_label.set_text(time.strftime('%a, %d/%m/%Y', now))
@@ -1287,6 +1343,9 @@ class DynamicIsland:
             self.window.set_visible(True)
             self.position_canvas(force=False)
             self.update_input_region(self.expand_target > 0.5)
+            self.raise_window()
+            # Re-raise after GTK4 finishes async XMapWindow to avoid boot/first-show sink.
+            GLib.timeout_add(80, self.raise_window)
         elif self.expand_target > 0.0:
             self.update_input_region(True)
 
@@ -1395,6 +1454,14 @@ class DynamicIsland:
         return True
 
     def shutdown(self):
+        if self._bspc_sub is not None and self._bspc_sub.poll() is None:
+            try:
+                self._bspc_sub.terminate()
+            except OSError:
+                pass
+        if self._x11_lib and self._x11_dpy:
+            self._x11_lib.XCloseDisplay(self._x11_dpy)
+            self._x11_dpy = None
         if self._rec_proc_alive():
             try:
                 self.rec_proc.send_signal(signal.SIGINT)
