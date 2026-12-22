@@ -50,7 +50,7 @@ entry {
 }
 
 listview {
-    lines: 4; /* Số dòng hiển thị khớp với 4 account */
+    lines: 5; /* Số dòng hiển thị khớp với 5 account */
     columns: 1;
     background-color: transparent;
     border: 0px;

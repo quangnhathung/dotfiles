@@ -44,13 +44,15 @@ alias dockerStart='sudo systemctl start docker'
 alias dockerStop='sudo systemctl stop docker.service docker.socket'
 alias dockerStop='sudo systemctl stop docker.socket docker.service'
 alias clock='tty-clock -c -s -C 6'
-alias pixel7='prime-run $HOME/.local/share/android-sdk/emulator/emulator @Pixel_7 -gpu host -no-boot-anim > /dev/null 2>&1 &'
 alias calendar='calcurse'
 alias cvpn-connect='warp-cli connect'
 alias cvpn-disconnect='warp-cli disconnect'
+alias process='top -o %MEM'
+alias storage='ncdu /'
 alias codex-work='CODEX_HOME="$HOME/.codex-account2" \
 codex --no-daemon -c 'cli_auth_credentials_store="file"''
-
+alias claude1='CLAUDE_CONFIG_DIR="$HOME/.claude1" claude'
+alias ssh123='ssh -i ~/.ssh/id_ed25519_edumy quanghung@34.74.249.123'
 #--------nhóm lệnh thao tác với HDMI------
 # xem porrt
 alias hdmi-status='watch -n 1 "xrandr --query | grep HDM\I"'
@@ -91,6 +93,58 @@ export PYENV_ROOT="$HOME/.pyenv"
 eval "$(pyenv init -)"
 PS1='\w ─> '
 
-export PATH="$HOME/.config/composer/vendor/bin:$PATH"
 export PATH="/home/quangnhathung/bin:$PATH"
 export WOKWI_CLI_TOKEN="YOUR_WOKWI_TOKEN"
+export UseSharedCompilation=false
+export UseSharedCompilation=false
+
+# ==============================================================================
+# FFMPEG SCREEN RECORDING (40FPS - NVENC RTX 4050 - Output: ~/Videos/ScreenRecord)
+# Nhấn 'q' trong terminal đang chạy để dừng và lưu file MP4 an toàn.
+# ==============================================================================
+
+# Biến dùng chung cho thư mục lưu trữ và thiết bị âm thanh
+_REC_DIR="$HOME/Videos/ScreenRecord"
+_SYS_AUDIO="alsa_output.pci-0000_00_1f.3.analog-stereo.monitor"
+_MIC_AUDIO="alsa_input.pci-0000_00_1f.3.analog-stereo"
+
+# 1. Quay màn hình thông thường (Không âm thanh)
+rec() {
+    mkdir -p "$_REC_DIR"
+    ffmpeg -f x11grab -framerate 40 -video_size 1920x1080 -i :0.0 \
+    -c:v h264_nvenc -preset p4 -cq 23 -pix_fmt yuv420p \
+    "$_REC_DIR/rec_no_audio_$(date +%Y%m%d_%H%M%S).mp4"
+}
+
+# 2. Quay màn hình kèm âm thanh hệ thống (Không thu Mic)
+rec-sys() {
+    mkdir -p "$_REC_DIR"
+    ffmpeg -f x11grab -framerate 40 -video_size 1920x1080 -i :0.0 \
+    -f pulse -i "$_SYS_AUDIO" \
+    -c:v h264_nvenc -preset p4 -cq 23 -pix_fmt yuv420p \
+    -c:a aac -b:a 192k \
+    "$_REC_DIR/rec_sys_audio_$(date +%Y%m%d_%H%M%S).mp4"
+}
+
+# 3. Quay màn hình chỉ thu Mic (Không thu âm thanh hệ thống)
+rec-mic() {
+    mkdir -p "$_REC_DIR"
+    ffmpeg -f x11grab -framerate 40 -video_size 1920x1080 -i :0.0 \
+    -f pulse -i "$_MIC_AUDIO" \
+    -c:v h264_nvenc -preset p4 -cq 23 -pix_fmt yuv420p \
+    -c:a aac -b:a 192k \
+    "$_REC_DIR/rec_mic_only_$(date +%Y%m%d_%H%M%S).mp4"
+}
+
+# 4. Quay màn hình thu cả Mic và âm thanh hệ thống (Gộp chung 1 track)
+rec-all() {
+    mkdir -p "$_REC_DIR"
+    ffmpeg -f x11grab -framerate 40 -video_size 1920x1080 -i :0.0 \
+    -f pulse -i "$_SYS_AUDIO" \
+    -f pulse -i "$_MIC_AUDIO" \
+    -filter_complex "[1:a][2:a]amix=inputs=2:duration=longest:normalize=0[aout]" \
+    -map 0:v -map "[aout]" \
+    -c:v h264_nvenc -preset p4 -cq 23 -pix_fmt yuv420p \
+    -c:a aac -b:a 192k \
+    "$_REC_DIR/rec_both_audio_$(date +%Y%m%d_%H%M%S).mp4"
+}
