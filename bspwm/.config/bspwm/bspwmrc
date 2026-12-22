@@ -16,8 +16,8 @@ bspc rule -a '*:*:MacDock:*' manage=off state=floating layer=above
 bspc rule -a '*:*:DynamicIsland:*' manage=off state=floating layer=above
 bspc rule -a '*:*:DynamicIslandRegion:*' manage=off state=floating layer=above
 
-# Khởi động Dock GTK riêng; lỗi Dock không được chặn phiên bspwm.
-~/.local/bin/mac-dock-toggle --start >/dev/null 2>&1 &
+# Khởi động Dock GTK riêng (đã tạm tắt theo yêu cầu).
+# ~/.local/bin/mac-dock-toggle --start >/dev/null 2>&1 &
 
 # Khởi động Dynamic Island nền (mặc định ẩn, mở bằng super + i).
 ~/.local/bin/dynamic-island-toggle --start >/dev/null 2>&1 &
@@ -32,7 +32,7 @@ xsetroot -cursor_name left_ptr &
 /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &
 ~/.local/bin/wallpaper.sh &
 picom --config ~/.config/picom/picom.conf &
-~/.config/polybar/launch.sh &
+# ~/.config/polybar/launch.sh &
 pgrep -x dunst > /dev/null || dunst &
 ~/flameshot-13.3.AppImage &
 greenclip daemon &

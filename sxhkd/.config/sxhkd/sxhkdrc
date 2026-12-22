@@ -15,9 +15,9 @@ alt + ~Tab
 super + space
     pgrep -x rofi >/dev/null && killall rofi || rofi -show drun -theme ~/.config/rofi/config.rasi
 
-# macOS-style application dock
-super + d
-	~/.local/bin/mac-dock-toggle --toggle
+# macOS-style application dock (disabled)
+# super + d
+# 	~/.local/bin/mac-dock-toggle --toggle
 
 # Dynamic Island notch (toggle show/hide)
 super + i
@@ -158,9 +158,9 @@ super + Next
 # Wallpaper random
 super + shift + Next
     ~/.local/bin/wallpaper.sh random
-# dynamic island
-ctrl + b
-    ~/.config/polybar/peek.sh
+# dynamic island (polybar - disabled)
+# ctrl + b
+#     ~/.config/polybar/peek.sh
 
 # Tăng âm lượng
 XF86AudioRaiseVolume
