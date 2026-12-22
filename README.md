@@ -1,11 +1,11 @@
 # Dotfiles Arch Linux - Quang Nhật Hưng
 
-> Personal Arch Linux dotfiles được xây dựng trên **bspwm**, **Polybar**, **Catppuccin Mocha** -- tinh gọn, hiện đại, điều khiển hoàn toàn bằng bàn phím.
+> Personal Arch Linux dotfiles được xây dựng trên **bspwm**, **Dynamic Island (GTK4/X11)**, **Catppuccin Mocha** -- tinh gọn, hiện đại, điều khiển hoàn toàn bằng bàn phím.
 
 <p align="center">
   <img src="https://img.shields.io/badge/OS-Arch_Linux-1793D1?style=flat-square&logo=arch-linux&logoColor=white" alt="Arch Linux"/>
-  <img src="https://img.shields.io/badge/WM-bspwm-89B4FA?style=flat-square" alt="bspwm"/>
-  <img src="https://img.shields.io/badge/Bar-Polybar-F38BA8?style=flat-square" alt="Polybar"/>
+  <img src="https://img.shields.io/badge/WM-bspwm-89B4FA?style=flat-square&logoColor=white" alt="bspwm"/>
+  <img src="https://img.shields.io/badge/Notch-Dynamic_Island_GTK4-0B0B10?style=flat-square" alt="Dynamic Island"/>
   <img src="https://img.shields.io/badge/Launcher-Rofi-A6E3A1?style=flat-square" alt="Rofi"/>
   <img src="https://img.shields.io/badge/Terminal-Alacritty-F9E2AF?style=flat-square" alt="Alacritty"/>
   <img src="https://img.shields.io/badge/Theme-Catppuccin_Mocha-89B4FA?style=flat-square" alt="Catppuccin Mocha"/>
@@ -20,20 +20,22 @@
 
 Các thành phần chính:
 
-| Thành phần    | Mô tả                                                      |
-| ------------- | ---------------------------------------------------------- |
-| **bspwm**     | Window manager dạng tiling, nhẹ, nhanh                     |
-| **sxhkd**     | Trình lắng nghe phím tắt, huy động lệnh                    |
-| **Polybar**   | Thanh trạng thái dạng "Dynamic Island"                     |
-| **Mac Dock**  | Dock GTK nổi ở đáy, icon ghim và ứng dụng đang chạy         |
-| **Rofi**      | Trình khởi động ứng dụng, chuyển đổi cửa sổ, và menu nguồn |
-| **Alacritty** | Trình giả lập terminal (GPU-accelerated)                   |
-| **Picom**     | Trình Composite (hỗ trợ animation)                         |
-| **Dunst**     | Hệ thống thông báo                                         |
-| **Fastfetch** | Công cụ hiển thị thông tin hệ thống                        |
-| **btop**      | Trình giám sát tài nguyên                                  |
-| **mpv**       | Trình phát đa phương tiện                                  |
-| **tmux**      | Terminal multiplexer                                       |
+| Thành phần         | Mô tả                                                                            |
+| ------------------ | -------------------------------------------------------------------------------- |
+| **bspwm**          | Window manager dạng tiling, nhẹ, nhanh                                           |
+| **sxhkd**          | Trình lắng nghe phím tắt                                                         |
+| **Dynamic Island** | Notch đen GTK4/X11 (`#0B0B10`) sát mép trên, hover mở rộng lò xo mượt, quay màn hình, Capture webcam, điều khiển nhạc `kew` |
+| **Radial Menu**    | Trình chuyển cửa sổ vòng tròn GTK4/X11 (`Alt + Tab`)                             |
+| **Kew + kew-ui**   | Phát nhạc chạy ngầm qua `tmux`, mở cửa sổ nổi chọn bài (`Super + M`)             |
+| **Rofi**           | Trình khởi động ứng dụng, menu chọn chế độ quay màn hình, clipboard, powermenu   |
+| **Alacritty**      | Trình giả lập terminal (GPU-accelerated)                                         |
+| **Picom**          | Compositor (`picom-ftlabs-git`, blur & zoom animation)                           |
+| **Dunst**          | Hệ thống thông báo & OSD                                                         |
+| **Fastfetch**      | Hiển thị thông tin hệ thống                                                      |
+| **btop**           | Trình giám sát tài nguyên                                                        |
+| **mpv**            | Trình phát đa phương tiện & Capture webcam                                       |
+| **tmux**           | Terminal multiplexer                                                             |
+| **Polybar / Mac Dock** | Giữ nguyên cấu hình gốc nhưng **đang tạm tắt mặc định** trong `bspwmrc`/`sxhkdrc` |
 
 ---
 
@@ -53,18 +55,14 @@ Các thành phần chính:
 
 ## Tính Năng Nổi Bật
 
-- **Polybar "Dynamic Island"** -- Ctrl + B gọi chấm thu gọn; click mở thanh nổi, sau 120 giây thu lại thành chấm
-- **Catppuccin Mocha xuyên suốt** -- Màu sắc đồng bộ từ terminal, window manager đến tmux, rofi, polybar
-- **Keyboard-driven** -- Toàn bộ thao tác cửa sổ, di chuyển, khởi động ứng dụng đều bằng phím tắt
-- **GPU monitoring cả Intel lẫn NVIDIA** -- Hiển thị tần số iGPU và mức sử dụng NVIDIA trên Polybar
-- **Bộ điều khiển âm lượng và độ sáng bằng bàn phím** -- Tích hợp thông báo Dunst
-- **Trình chọn Chrome profile** -- Mở nhanh Main, Work, Sub, hoặc Incognito qua Rofi
-- **Power menu dạng grid** -- 5 tùy chọn: tắt máy, khởi động lại, khóa, ngủ, đăng xuất
-- **Zoom animation** -- Cửa sổ phóng to/thu nhỏ với hiệu ứng animation (picom-ftlabs-git)
-- **Nerd Fonts icons** -- Toàn bộ icon trên thanh trạng thái, rofi, dunst đều từ Nerd Fonts
-- **Music player tích hợp** -- Kew hiển thị bài hát đang phát ngay trên Polybar
-- **Tmux session persistence** -- Tự động lưu và phục hồi session (tmux-resurrect + continuum)
-- **Vietnamese input method** -- Fcitx5 + Unikey, chuyển đổi bằng Shift
+- **Dynamic Island GTK4/X11 (`Super + I`)** -- Notch đen tuyền (`#0B0B10`) ép sát mép trên (`y = 0`), thu gọn `600×42`, hover nở mượt bằng lò xo VSync lên `750×100` (hoặc `750×148` khi có `kew`). Hiển thị user, ngữ cảnh workspace + file VS Code / Chrome clones (Zalo, YouTube...), Wi-Fi, âm lượng (lăn chuột), pin, RAM/Swap, và badge chỉ hiện khi hoạt động (`Rec`, `Mic`, `Cam`, `Kew`).
+- **Quay màn hình đa chế độ (`Super + R`)** -- Menu Rofi chọn vùng (toàn màn hình / kéo chuột khoanh vùng tự do / chọn cửa sổ) + chọn âm thanh (không tiếng / hệ thống / mic / cả hai), xuất MP4 H.264/AAC vào `~/Videos/`.
+- **Capture webcam nhanh** -- Bật/tắt `mpv` low-latency `/dev/video0` ngay trên Dynamic Island (theo dõi riêng PID, chụp ảnh phím `s` vào `~/Pictures/`).
+- **Kew chạy ngầm qua `tmux` (`Super + M`)** -- Tự khởi động ngầm ở trạng thái tạm dừng khi vào máy; bấm `Super + M` mở cửa sổ nổi chọn bài, đóng cửa sổ nhạc vẫn chạy ngầm; điều khiển trực tiếp từ hàng 3 Dynamic Island.
+- **Radial Window Switcher (`Alt + Tab`)** -- Chuyển nhanh cửa sổ mọi workspace bằng menu vòng tròn GTK4/X11.
+- **Catppuccin Mocha xuyên suốt** -- Đồng bộ từ terminal, bspwm, tmux, rofi đến dunst.
+- **Keyboard-driven** -- Toàn bộ thao tác cửa sổ, âm lượng/độ sáng, clipboard (`Super + V`), powermenu (`Super + P`) đều bằng phím tắt.
+- **Vietnamese input method** -- Fcitx5 + Unikey, chuyển đổi bằng Shift.
 
 ---
 
@@ -74,47 +72,46 @@ Các thành phần chính:
 .
 +-- alacritty/          # Terminal emulator (GPU-accelerated)
 +-- bash/               # Bash shell cấu hình (.bashrc)
-+-- bspwm/              # Window manager (tát định, nhẹ, nhanh)
++-- bspwm/              # Window manager (tiling, nhẹ, nhanh)
 +-- btop/               # System monitor
 +-- dunst/              # Notification daemon
 +-- fastfetch/          # System info tool
 +-- fcitx5/             # Vietnamese input method
-+-- gthumb/             # Image viewer configuration
 +-- kew/                # Terminal music player
-+-- local/              # Custom scripts (~/.local/bin)
-+-- mpv/                # Media player (video/audio)
++-- local/              # Custom scripts (~/.local/bin): dynamic-island, kew-ui, radial-menu...
++-- mac-dock/           # GTK4 Dock kiểu macOS (đang tạm tắt mặc định)
++-- mpv/                # Media player (video/audio/webcam)
 +-- picom/              # Composite manager (animation, shadow, blur)
-+-- polybar/            # Status bar ("Dynamic Island" style)
-+-- rofi/               # App launcher / window switcher / powermenu
++-- polybar/            # Status bar (đang tạm tắt mặc định)
++-- rofi/               # App launcher / record picker / window switcher / powermenu
 +-- sxhkd/              # Hotkey daemon (phím tắt)
-+-- thunar/             # File manager (Xfce4)
 +-- tmux/               # Terminal multiplexer
-+-- xfce4/              # Xfce4 settings (Thunar)
-+-- docs/              # Hướng dẫn triển khai và khôi phục
++-- tests/              # Bộ unit tests Python (dynamic-island, radial-menu, mac-dock, polybar)
++-- docs/               # Hướng dẫn triển khai và khôi phục chi tiết cho máy Arch mới
 +-- README.md
 ```
 
 ### Giải Thích Chi Tiết
 
-| Thư mục      | Nội dung                                                                               |
-| ------------ | -------------------------------------------------------------------------------------- |
-| `alacritty/` | Cấu hình terminal: opacity 0.85, padding, bảng màu Catppuccin Mocha                    |
-| `bash/`      | `.bashrc` có alias, NVM, màu PS1                                                       |
-| `bspwm/`     | `bspwmrc`: 9 workspace, gaps 3px, border 1px, autostart sxhkd/picom/polybar/dunst/feh  |
-| `btop/`      | Cấu hình btop: màu truecolor, hiển thị CPU/Mem/Net/Proc                                |
-| `dunst/`     | Dunst: glass Mocha, top-right, rộng 360px, radius 16px, Noto Sans 11                   |
-| `fastfetch/` | Hiển thị thông tin hệ thống với separator `>\`                                         |
-| `fcitx5/`    | Bộ gõ tiếng Việt Unikey, trigger Shift/Ctrl+Shift                                      |
-| `kew/`       | Music player: đường dẫn ~/Musics, visualizer, notifications                            |
-| `local/`     | Script desktop, radial menu và launcher cá nhân; xem bộ lọc triển khai trong hướng dẫn |
-| `mpv/`       | mpv: HW decode vaapi, profile gpu-hq, OSD Catppuccin                                   |
-| `picom/`     | Picom: backend glx, shadow, animation zoom, corner radius 13px                         |
-| `polybar/`   | Polybar: Mocha Glass island, rộng 78%, cao 44px, bo góc 16px, 14 module files          |
-| `mac-dock/`  | GTK4/X11 Dock kiểu macOS: tự co giãn, scroll chỉ khi vượt 90%, recent/running apps, hover zoom và `Super + D` |
-| `rofi/`      | 3 cấu hình: app launcher (drun), powermenu (grid), chrome-menu                         |
-| `sxhkd/`     | Tất cả phím tắt: di chuyển cửa sổ, media keys, workspace                               |
-| `thunar/`    | Thunar: hiện hidden files, Icon View, custom action "Open Terminal Here"               |
-| `tmux/`      | Tmux: prefix Ctrl+a, Catppuccin mocha theme, resurrect, continuum                      |
+| Thư mục      | Nội dung                                                                                                        |
+| ------------ | --------------------------------------------------------------------------------------------------------------- |
+| `alacritty/` | Cấu hình terminal: opacity 0.85, padding, bảng màu Catppuccin Mocha                                             |
+| `bash/`      | `.bashrc` có alias, NVM, màu PS1                                                                                |
+| `bspwm/`     | `bspwmrc`: 9 workspace, gaps 3px, border 1px, rule cho `DynamicIsland`/`KewUI`, autostart dịch vụ nền          |
+| `btop/`      | Cấu hình btop: màu truecolor, hiển thị CPU/Mem/Net/Proc                                                         |
+| `dunst/`     | Dunst: glass Mocha, top-right, rộng 360px, radius 16px, Noto Sans 11                                            |
+| `fastfetch/` | Hiển thị thông tin hệ thống                                                                                     |
+| `fcitx5/`    | Bộ gõ tiếng Việt Unikey, trigger Shift/Ctrl+Shift                                                               |
+| `kew/`       | Music player: đường dẫn `~/Musics`, visualizer, notifications                                                   |
+| `local/`     | `dynamic-island`, `dynamic-island-toggle`, `kew-ui`, `radial-menu`, `mac-dock`, `volume.sh`, `brightness.sh`... |
+| `mac-dock/`  | GTK4/X11 Dock kiểu macOS (giữ nguyên cấu hình, đang tắt autostart/phím tắt)                                     |
+| `mpv/`       | mpv: HW decode vaapi, profile gpu-hq, OSD Catppuccin                                                            |
+| `picom/`     | Picom: backend glx, shadow, animation zoom, corner radius 13px, loại trừ `DynamicIsland`/`RadialMenu`           |
+| `polybar/`   | Polybar: Mocha Glass island (giữ nguyên cấu hình, đang tắt autostart/phím tắt)                                  |
+| `rofi/`      | 4 cấu hình: app launcher (`config.rasi`), powermenu, greenclip, chrome-menu                                     |
+| `sxhkd/`     | Toàn bộ phím tắt: `Super + I`, `Super + R`, `Super + M`, `Alt + Tab`, di chuyển cửa sổ, media keys              |
+| `tmux/`      | Tmux: prefix `Ctrl + a`, Catppuccin Mocha theme, resurrect, continuum                                           |
+| `tests/`     | Unit tests bằng `unittest` chuẩn Python (`/usr/bin/python -B -m unittest discover -s tests -v`)                 |
 
 ---
 
@@ -281,10 +278,13 @@ nền. Lỗi khởi động nền nằm trong `$XDG_RUNTIME_DIR/radial-menu-daem
 
 | Phím                                             | Chức năng                           |
 | ------------------------------------------------ | ----------------------------------- |
-| `Super + Enter`                                  | Mở terminal (Alacritty)             |
-| `Super + Space`                                  | Rofi app launcher                   |
-| `Super + D`                                      | Hiện/ẩn Mac Dock                   |
-| `Alt + Tab`                                      | Radial window switcher              |
+| `Super + Enter`                                  | Mở terminal (Alacritty)                                 |
+| `Super + Space`                                  | Rofi app launcher                                       |
+| `Super + I`                                      | Ẩn/hiện Dynamic Island (hover để mở rộng)               |
+| `Super + R`                                      | Quay màn hình (menu Rofi chọn vùng & âm thanh / dừng)   |
+| `Super + M`                                      | Mở/đóng cửa sổ nổi `kew` (nhạc vẫn chạy ngầm trong tmux)|
+| `Super + Shift + M`                              | Tắt hẳn `kew` chạy ngầm                                 |
+| `Alt + Tab`                                      | Radial window switcher                                  |
 | `Super + G`                                      | Chuyển đổi cửa sổ (Rofi)            |
 | `Super + w`                                      | Đóng cửa sổ                         |
 | `Super + Shift + w`                              | Kill cửa sổ                         |
@@ -342,8 +342,9 @@ nền. Lỗi khởi động nền nằm trong `$XDG_RUNTIME_DIR/radial-menu-daem
 | ----------------- | --------------------- |
 | `Super + Alt + q` | Thoát bspwm           |
 | `Super + Alt + r` | Restart bspwm         |
-| `Super + Escape`  | Reload sxhkd config   |
-| `Ctrl + b`        | Bật/tắt chấm và Polybar; click chấm để mở rộng |
+| `Super + Escape`  | Reload sxhkd config                                          |
+| `Super + D`       | *(Đang tắt)* Hiện/ẩn Mac Dock — bỏ comment trong `sxhkdrc` để bật |
+| `Ctrl + b`        | *(Đang tắt)* Bật/tắt Polybar — bỏ comment trong `sxhkdrc` để bật  |
 
 ### Tmux
 
