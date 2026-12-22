@@ -212,6 +212,13 @@ polybar_hide_locked() {
     polybar_set_state hidden
 }
 
+polybar_collapse_locked() {
+    # Invalidate the old timer before transitioning, including manual collapse.
+    rm -f -- "$POLYBAR_RUNTIME/visible"
+    polybar_read_bar island && polybar_transition hide || { polybar_error 'Cannot collapse bar'; return 1; }
+    polybar_ensure_locked && polybar_show_dot_locked || { polybar_error 'Cannot restore dot'; return 1; }
+}
+
 polybar_expand_locked() {
     local token
     polybar_read_bar dot && polybar_ipc hide || return 1
@@ -227,15 +234,15 @@ polybar_expand_locked() {
     polybar_set_state expanded
     (
         exec 9>&-
-        sleep 8
+        sleep 120
         exec 9>"$POLYBAR_RUNTIME/lock"
         flock -x 9 || exit 1
         # An old timer may finish, but cannot affect a newer peek or restart.
         [[ -f "$POLYBAR_RUNTIME/visible" && $(<"$POLYBAR_RUNTIME/visible") == "$token" ]] || exit 0
         polybar_read_bar island || { polybar_set_state hidden; exit 0; }
         [[ "$token" == "$BAR_PID:$BAR_START:"* ]] || exit 0
-        polybar_transition hide || { polybar_error 'Auto-hide failed'; exit 1; }
-        polybar_ensure_locked && polybar_show_dot_locked || { polybar_error 'Cannot restore dot'; exit 1; }
+        polybar_log 'Auto-collapse after 120 seconds'
+        polybar_collapse_locked
     ) >/dev/null 2>&1 < /dev/null &
 }
 
@@ -244,9 +251,13 @@ polybar_peek_locked() {
     previous=$(polybar_get_state)
     # Queued double-clicks must not close or extend an already-expanded bar.
     if [[ "$action" == expand && "$previous" != dot ]]; then return 0; fi
+    if [[ "$action" == collapse && "$previous" != expanded ]]; then return 0; fi
     polybar_ensure_locked || return 1
     if [[ "$action" == expand ]]; then
         polybar_expand_locked
+    elif [[ "$action" == collapse ]]; then
+        polybar_log 'Manual collapse requested'
+        polybar_collapse_locked
     elif [[ $(polybar_get_state) == hidden ]]; then
         polybar_show_dot_locked
     else

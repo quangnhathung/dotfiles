@@ -1,19 +1,51 @@
 #!/usr/bin/python
 """Small IPC client: keep the hotkey path free of GTK and renderer imports."""
 import os
+import json
 from pathlib import Path
 import socket
 import sys
 import time
 
 
+def stop_daemon(address):
+    """Stop a daemon that does not understand the current IPC request."""
+    try:
+        client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        client.settimeout(3)
+        try:
+            client.connect(address)
+            client.sendall(b'Q')
+            client.recv(64)
+        finally:
+            client.close()
+    except (FileNotFoundError, ConnectionRefusedError):
+        return
+    deadline = time.monotonic() + 3
+    while Path(address).exists() and time.monotonic() < deadline:
+        time.sleep(0.01)
+
+
 def main():
     runtime = Path(os.environ.get('XDG_RUNTIME_DIR', f'/tmp/radial-menu-{os.getuid()}'))
     address = str(runtime / 'radial-menu.sock')
     args = sys.argv[1:]
-    command = b'P' if '--start' in args or '--status' in args else b'Q' if '--stop' in args else b'S' if '--sxhkd' in args else b'T'
+    if '--windows' in args:
+        index = args.index('--windows')
+        if index + 1 >= len(args):
+            raise RuntimeError('--windows requires a comma-separated node ID list')
+        try:
+            ids = [int(value, 0) for value in args[index + 1].split(',') if value]
+        except ValueError as exc:
+            raise RuntimeError('Invalid node ID list') from exc
+        if not ids or len(ids) > 256 or any(value <= 0 for value in ids):
+            raise RuntimeError('Invalid node ID list')
+        command = b'W' + json.dumps(ids, separators=(',', ':')).encode()
+    else:
+        command = b'P' if '--start' in args or '--status' in args else b'Q' if '--stop' in args else b'S' if '--sxhkd' in args else b'T'
     deadline = time.monotonic() + 5
     spawned = False
+    recovered = False
     while True:
         client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         client.settimeout(3)
@@ -42,7 +74,13 @@ def main():
             response = client.recv(64).strip()
         finally:
             client.close()
-        if response not in (b'READY', b'OK'):
+        if response == b'ERROR' and '--windows' in args and not recovered:
+            recovered = True
+            stop_daemon(address)
+            spawned = False
+            deadline = time.monotonic() + 5
+            continue
+        if response not in (b'READY', b'OK', b'EMPTY'):
             raise RuntimeError('Daemon response: ' + response.decode(errors='replace'))
         if '--status' in args:
             print('Radial menu daemon is ready')

@@ -11,6 +11,20 @@ done
 # Khởi động trình quản lý phím tắt
 pgrep -x sxhkd > /dev/null || sxhkd &
 
+# Dock GTK tự quản lý vị trí như Polybar; không để bspwm tile cửa sổ MacDock.
+bspc rule -a '*:*:MacDock:*' manage=off state=floating layer=above
+bspc rule -a '*:*:DynamicIsland:*' manage=off state=floating layer=above
+bspc rule -a '*:*:DynamicIslandRegion:*' manage=off state=floating layer=above
+
+# Khởi động Dock GTK riêng (đã tạm tắt theo yêu cầu).
+# ~/.local/bin/mac-dock-toggle --start >/dev/null 2>&1 &
+
+# Khởi động Dynamic Island nền (mặc định ẩn, mở bằng super + i).
+~/.local/bin/dynamic-island-toggle --start >/dev/null 2>&1 &
+
+# Khởi động kew chạy ngầm trong tmux ở trạng thái tạm dừng (không tự phát nhạc).
+~/.local/bin/kew-ui --start-paused >/dev/null 2>&1 &
+
 # Warm the radial switcher once; Alt+Tab only sends a local toggle request.
 ~/.local/bin/radial-menu-toggle --start &
 
@@ -21,11 +35,16 @@ xsetroot -cursor_name left_ptr &
 /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &
 ~/.local/bin/wallpaper.sh &
 picom --config ~/.config/picom/picom.conf &
-~/.config/polybar/launch.sh &
+# ~/.config/polybar/launch.sh &
 pgrep -x dunst > /dev/null || dunst &
 ~/flameshot-13.3.AppImage &
 greenclip daemon &
 pgrep -x fcitx5 > /dev/null || fcitx5 -d &
+
+# Không tự tắt màn hình khi không sử dụng
+xset s off
+xset -dpms
+xset s noblank
 
 # =========================================================
 # 2. WORKSPACE & MONITORS - Cấu hình không gian làm việc
@@ -70,6 +89,7 @@ bspc rule -a Screenkey manage=off
 bspc rule -a Flameshot state=floating
 bspc rule -a flameshot state=floating
 bspc rule -a mpv state=floating center=true
+bspc rule -a KewUI state=floating center=true rectangle=960x620+0+0
 bspc rule -a obsidian state=floating rectangle=1200x800+360+150
 
 # Bổ sung một số rule chuẩn cho nhu cầu chung

@@ -15,6 +15,25 @@ alt + ~Tab
 super + space
     pgrep -x rofi >/dev/null && killall rofi || rofi -show drun -theme ~/.config/rofi/config.rasi
 
+# macOS-style application dock (disabled)
+# super + d
+# 	~/.local/bin/mac-dock-toggle --toggle
+
+# Dynamic Island notch (toggle show/hide)
+super + i
+	~/.local/bin/dynamic-island-toggle --toggle
+
+# Screen recording (toggle via Dynamic Island)
+super + r
+	~/.local/bin/dynamic-island-toggle --record
+
+# Music player (kew in background tmux: super+m mở/đóng giao diện chọn bài, super+shift+m tắt nhạc)
+super + m
+	~/.local/bin/kew-ui
+
+super + shift + m
+	~/.local/bin/kew-ui --stop
+
 # make sxhkd reload its configuration file:
 super + Escape
 	pkill -USR1 -x sxhkd
@@ -146,9 +165,9 @@ super + Next
 # Wallpaper random
 super + shift + Next
     ~/.local/bin/wallpaper.sh random
-# dynamic island
-ctrl + b
-    ~/.config/polybar/peek.sh
+# dynamic island (polybar - disabled)
+# ctrl + b
+#     ~/.config/polybar/peek.sh
 
 # Tăng âm lượng
 XF86AudioRaiseVolume

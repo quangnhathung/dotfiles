@@ -80,7 +80,7 @@ Không khôi phục socket/PID/log trong `/run/user/...` hoặc `/tmp`, dữ li�
 | `rofi`              | `~/.config/rofi`                        | Launcher, window switcher, power menu, clipboard; cần ảnh nền ngoài repo |
 | `picom`             | `~/.config/picom`                       | Blur, opacity, animation; cấu hình dùng fork `picom-ftlabs-git`          |
 | `dunst`             | `~/.config/dunst`                       | Thông báo và OSD âm lượng/độ sáng                                        |
-| `polybar`           | `~/.config/polybar`                     | Ctrl + B gọi chấm, click mở thanh; sau 8 giây thu về chấm |
+| `polybar`           | `~/.config/polybar`                     | Ctrl + B gọi chấm, click mở thanh; sau 120 giây thu về chấm              |
 | `fcitx5`            | `~/.config/fcitx5`                      | Layout US và Unikey; cần thêm môi trường input method                    |
 | `btop`, `fastfetch` | `~/.config/btop`, `~/.config/fastfetch` | Công cụ xem trạng thái hệ thống                                          |
 | `kew`               | `~/.config/kew`                         | Player dùng `~/Musics`; cache thư viện không cần triển khai              |
@@ -315,7 +315,7 @@ Chạy bằng tài khoản thường. Bộ lọc dùng thống nhất cho dry-ru
 
 ```bash
 repo_root="$HOME/dotfiles"
-core_packages=(alacritty bspwm dunst fcitx5 local picom polybar rofi sxhkd)
+core_packages=(alacritty bspwm dunst fcitx5 local mac-dock picom polybar rofi sxhkd)
 app_packages=(btop fastfetch gthumb kew mpv thunar tmux xfce4)
 stow_options=(
   --no-folding
@@ -415,7 +415,7 @@ fc-match 'Symbols Nerd Font'
 
 Icon ứng dụng dựa vào icon theme và file `.desktop`. Cài `papirus-icon-theme`/Adwaita; ứng dụng tự cài không có `.desktop` có thể xuất hiện bằng icon dự phòng.
 
-Hiệu ứng Polybar mở từ tâm cần `/usr/bin/python`, `libx11`, `libxext`, `xdotool` và extension X11 Shape. Ctrl + B gọi chấm đứng yên ở giữa mép trên; click chấm mở thanh và bắt đầu timer 8 giây khi mở hoàn toàn, sau đó thu về chấm. Ctrl + B khi đang hiện sẽ ẩn cả cụm. `launch.sh`/đăng nhập mới luôn bắt đầu ẩn cả hai bar. Cấu hình Picom loại Polybar khỏi zoom/fade, đồng thời bỏ blur và shadow riêng cho cửa sổ dot. Thanh hé lộ trong 1 giây, thu lại trong 1 giây; chữ giữ nguyên tỷ lệ. Có thể thử tắt animation bằng `POLYBAR_ANIMATION=0 ~/.config/polybar/peek.sh`. Khi helper lỗi, script tự chuyển trạng thái tức thời và ghi lý do vào log Polybar. Thời lượng chỉnh tại `OPEN_SECONDS` và `CLOSE_SECONDS` trong `polybar/.config/polybar/scripts/reveal.py`.
+Hiệu ứng Polybar mở từ tâm cần `/usr/bin/python`, `libx11`, `libxext`, `xdotool` và extension X11 Shape. Ctrl + B gọi chấm đứng yên ở giữa mép trên; click chấm mở thanh và bắt đầu timer 120 giây khi mở hoàn toàn, sau đó thu về chấm. Nút `<` cuối thanh bên phải thu về orb ngay và hủy timer cũ; Ctrl + B khi đang hiện sẽ ẩn cả cụm. `launch.sh`/đăng nhập mới luôn bắt đầu ẩn cả hai bar. Cấu hình Picom loại Polybar khỏi zoom/fade, đồng thời bỏ blur và shadow riêng cho cửa sổ dot. Thanh hé lộ trong 1 giây, thu lại trong 1 giây; chữ giữ nguyên tỷ lệ. Có thể thử tắt animation bằng `POLYBAR_ANIMATION=0 ~/.config/polybar/peek.sh`. Khi helper lỗi, script tự chuyển trạng thái tức thời và ghi lý do vào log Polybar. Thời lượng chỉnh tại `OPEN_SECONDS` và `CLOSE_SECONDS` trong `polybar/.config/polybar/scripts/reveal.py`.
 
 ### 7.2 Bộ gõ Fcitx5
 
@@ -494,6 +494,7 @@ Khi chỉ sửa một thành phần trong phiên đã hoạt động, dùng lệ
 | ----------- | --------------------------------------------- | --------------------------------------------------------------- |
 | sxhkd       | `pkill -USR1 -u "$(id -u)" -x sxhkd`          | Daemon đang chạy                                                |
 | Polybar     | `~/.config/polybar/launch.sh`                 | Khởi động lại island và để ẩn                                   |
+| Mac Dock    | `~/.local/bin/mac-dock-toggle --status`       | Dock GTK hiển thị mặc định; chỉ scroll khi nội dung vượt 90%; `Super + D` để hiện/ẩn |
 | Dunst       | `dunstctl reload ~/.config/dunst/dunstrc`     | Dunst đang sở hữu notification service                          |
 | Picom fork  | `pkill -USR1 -u "$(id -u)" -x picom`          | Tiến trình đang chạy với config này; kiểm tra diagnostics trước |
 | Radial menu | `radial-menu-toggle --stop`, sau đó `--start` | Dùng đường dẫn đầy đủ dưới `~/.local/bin` nếu chưa có PATH      |
@@ -527,12 +528,13 @@ Kết quả mong đợi: X11 có `DISPLAY`, bspwm liệt kê **I đến IX**, c�
 | --------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | Terminal        | Super + Enter                                                                           | Alacritty mở được                                                                    |
 | Launcher        | Super + Space                                                                           | Rofi có theme và ảnh nền                                                             |
+| Mac Dock        | Super + D                                                                               | Dock GTK trượt lên/xuống, icon ghim và ứng dụng đang chạy                             |
 | Window switcher | Alt + Tab                                                                               | Radial hiện nhanh, chọn được cửa sổ, đóng xong trả input/focus                       |
 | Workspace       | Super + 1…9                                                                             | Chuyển đúng workspace                                                                |
 | Đóng cửa sổ     | Super + W                                                                               | Đóng cửa sổ thử; Super + Shift + W là kill                                           |
 | Focus hướng     | Super + phím hướng **keypad**                                                           | Binding thực tế dùng `KP_Left/KP_Down/KP_Up/KP_Right`                                |
-| Polybar         | Ctrl + B; click chấm; chờ 8 giây; Ctrl + B | Chấm đứng yên, mở thanh rồi thu về chấm; phím tắt ẩn hoàn toàn |
-| Nội dung bar    | Quan sát user/Wi-Fi/CPU/GPU/audio/pin/ngày giờ                                          | Không có thông báo lỗi script, icon cách chữ 8px; mic/nhạc chỉ hiện khi có hoạt động |
+| Polybar         | Ctrl + B; click chấm; bấm nút `<` hoặc chờ 120 giây; Ctrl + B                   | Chấm đứng yên, mở thanh rồi thu về chấm; phím tắt ẩn hoàn toàn                       |
+| Nội dung bar    | Quan sát user/Wi-Fi/CPU/RAM/SWAP/GPU/audio/pin/ngày giờ; đối chiếu `free -h` | RAM/SWAP là dung lượng đang dùng, cập nhật mỗi 2 giây; không lỗi icon/script, mic/nhạc chỉ hiện khi hoạt động |
 | Dunst           | `notify-send -i dialog-information 'Kiểm tra tiếng Việt' 'Thông báo sau khi khôi phục'` | Thẻ kính mờ, chữ đủ dấu, icon hiển thị đúng                                          |
 | Âm lượng        | Phím tăng/giảm/mute                                                                     | Thiết bị đổi thật; OSD cập nhật tại chỗ và đóng sau 2 giây                           |
 | Độ sáng         | Phím brightness                                                                         | Màn hình thay đổi và OSD đúng phần trăm                                              |
@@ -581,7 +583,7 @@ Log chưa tồn tại thường có nghĩa thành phần chưa được chạy h
 | ---------------------------------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | Stow báo conflict                        | Đường dẫn trong output `stow -n -v`, `ls -ld`, `readlink -f`      | Sao lưu đúng file/parent symlink xung đột rồi dry-run lại; không dùng `--adopt`                |
 | Bấm phím không có tác dụng               | `pgrep -a -x sxhkd`; đường dẫn lệnh trong sxhkdrc                 | Khởi động sxhkd nếu chưa có, kiểm tra quyền script và reload sxhkd                             |
-| Polybar không thấy                       | `pgrep -a -x polybar`; Ctrl + B | Hai bar ẩn mặc định; gọi chấm rồi click mở thanh, kiểm tra log nếu không hiện |
+| Polybar không thấy                       | `pgrep -a -x polybar`; Ctrl + B                                   | Hai bar ẩn mặc định; gọi chấm rồi click mở thanh, kiểm tra log nếu không hiện                  |
 | Polybar lỗi module                       | Log trong `polybar-island/polybar.log`                            | Kiểm tra interface, pin, dependency và đường dẫn script; dùng `launch.sh` sau sửa              |
 | Icon ô vuông hoặc bị thay bằng font khác | `fc-match` các font ở mục 7                                       | Cài đúng Nerd Fonts, chạy `fc-cache -f`, nạp lại thành phần                                    |
 | Không có blur/animation                  | `pacman -Q picom-ftlabs-git`; diagnostics; tiến trình compositor  | Dùng đúng fork, config đúng đường dẫn và một compositor; không trộn cú pháp fork với official  |
