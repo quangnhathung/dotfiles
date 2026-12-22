@@ -1058,7 +1058,7 @@ class DynamicIsland:
         self._probing = False
         cam_active = cam_has_pids or cam_live
         cam_busy = cam_has_pids and not cam_live
-        any_active = rec_active or mic_active or cam_active or kew_active
+        any_active = rec_active or mic_active or cam_active or kew_playing
 
         # Idle center pill: current bspwm workspace number + active file/app context
         if not any_active and (ws_num or active_app):
@@ -1122,10 +1122,9 @@ class DynamicIsland:
         if cam_active:
             self.cam_pill.set_text('󰄀  Capture' if cam_live else '󰄀  Cam')
 
-        self.kew_pill.set_visible(kew_active)
-        if kew_active:
-            icon = '' if kew_playing else '󰏤'
-            self.kew_pill.set_text(f'{icon}  {truncate_text(kew_text, 18)}')
+        self.kew_pill.set_visible(kew_playing)
+        if kew_playing:
+            self.kew_pill.set_text(f'  {truncate_text(kew_text, 18)}')
 
         self.kew_row.set_visible(kew_active)
         if kew_active:
