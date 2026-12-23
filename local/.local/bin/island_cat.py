@@ -27,10 +27,21 @@ CAT_REACTION_FRAMES = 14  # about 2 s
 CAT_LOOK_FRAMES = 10      # about 1.5 s
 CAT_DASH_FRAMES = 5       # running off, and back
 CAT_FLEE_FRAMES = 20 + 2 * CAT_DASH_FRAMES  # 3 s away in between
+TYPE_WINDOW = 1.5   # seconds of key presses that set the pace
+FAST_KEYS = 6       # presses in that window that make the cat run
+TYPE_REST = 3.0     # seconds without a key before the cat stops
+TYPE_TIRED = 8.0    # typed at least this long: it yawns when you stop
+FOODS = {'fish': ('png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'svg'),
+         'book': ('pdf', 'epub', 'djvu', 'mobi'),
+         'box': ('zip', 'tar', 'gz', 'xz', 'bz2', 'zst', '7z', 'rar')}
 # Pixel art, 20x12 cells of 2 px: o fur, d eyes, z snore, n music note.
 # Black and white: a black cat would vanish on the island, so white fur and black eyes.
 CAT_COLORS = {'o': (1.0, 1.0, 1.0), 'd': (0.0, 0.0, 0.0),
               'z': (1.0, 1.0, 1.0), 'n': (1.0, 1.0, 1.0)}
+# Treats drawn above the head while it eats: 7x3 cells, pasted at column 13.
+FOOD_SPRITES = {'fish': ('.ooo..o', 'oodooo.', '.ooo..o'),
+                'book': ('ooooooo', 'oddoddo', 'ooooooo'),
+                'box': ('ooooooo', 'ooodooo', 'ooooooo')}
 CAT_SPRITES = {
     'hungry': (
         ('....................',
@@ -442,6 +453,14 @@ CAT_SPRITES = {
     ),
 }
 
+def _jump(rows):
+    body = [r[:13] + '.' * 7 for r in rows]
+    return tuple(body), tuple(body[1:] + ['.' * 20])
+
+
+CAT_SPRITES['type'] = _jump(CAT_SPRITES['happy'][0])
+
+
 def cpu_times():
     """(busy, total) jiffies from /proc/stat, or None."""
     try:
@@ -470,8 +489,39 @@ def flee_offset(left):
     return None
 
 
+def food_kind(name):
+    """'fish', 'book' or 'box' for a dropped file name, else None (plain food)."""
+    ext = str(name).rsplit('.', 1)[-1].lower()
+    return next((kind for kind, exts in FOODS.items() if ext in exts), None)
+
+
+class Typing:
+    """Typing pace from the X idle timer: idle dropping while the pointer stays put is a key press.
+
+    shortcut: a click or scroll without moving the pointer counts as a key, fine for a pet.
+    """
+
+    def __init__(self):
+        self.idle = self.pointer = self.since = self.last = None
+        self.hits, self.beats = [], 0
+
+    def update(self, idle, pointer, now):
+        """(pace, tired): pace is None, 'slow' or 'fast'; tired once when a long stretch of typing ends."""
+        if idle is not None and self.idle is not None and idle <= self.idle and pointer == self.pointer:
+            self.hits.append(now)
+            self.beats += 1
+            self.since = now if self.since is None else self.since
+            self.last = now
+        self.idle, self.pointer = idle, pointer
+        self.hits = [t for t in self.hits if now - t < TYPE_WINDOW]
+        tired = False
+        if self.since is not None and now - self.last > TYPE_REST:
+            tired, self.since = self.last - self.since >= TYPE_TIRED, None
+        return (('fast' if len(self.hits) >= FAST_KEYS else 'slow') if self.hits else None), tired
+
+
 def cat_mood(cpu_pct, music, *, recording=False, looking=False, focus=False,
-             hungry=False, lonely=False, night=False):
+             hungry=False, lonely=False, night=False, typing=None):
     """What the cat does when nothing else has happened to it, most important first."""
     asleep = 'nightcap' if night else 'sleep'
     if recording:
@@ -486,6 +536,8 @@ def cat_mood(cpu_pct, music, *, recording=False, looking=False, focus=False,
         return 'hungry'
     if music:
         return 'dance'
+    if typing:          # only a cat with nothing better to do follows your keys
+        return 'run' if typing == 'fast' else 'type'
     return 'sulk' if lonely else asleep
 
 
@@ -668,6 +720,8 @@ class Cat:
         self.affection = affection or Affection()
         self.pointer = lambda: None  # -> x distance of a nearby pointer, set by the island
         self.stroll = None
+        self.x11 = None     # set by the island: where the key presses are read from
+        self.typing, self.pace, self.food = Typing(), None, None
         self.area = self._drawing()
         self.big = self._drawing()   # the same cat beside a popup, which hides the top row
         self.area.set_cursor_from_name('pointer')
@@ -684,7 +738,7 @@ class Cat:
         # A file dropped on the cat is only pretend food: swallowed here, never stored or deleted.
         drop = Gtk.DropTarget.new(GObject.TYPE_NONE, Gdk.DragAction.COPY | Gdk.DragAction.LINK)
         drop.set_gtypes([Gdk.FileList, Gdk.Texture, GObject.TYPE_STRING])
-        drop.connect('drop', lambda *_: self.react('eat') or True)
+        drop.connect('drop', self.on_feed)
         self.area.add_controller(drop)
 
     def _drawing(self):
@@ -698,6 +752,7 @@ class Cat:
 
     def set_active(self, active):
         if active and self.timer is None:
+            self.typing.idle = None  # no stale baseline: the first sample after a pause is not a key press
             self.times = cpu_times()
             self.timer = GLib.timeout_add(CAT_FRAME_MS, self.step)
         elif not active and self.timer is not None:
@@ -721,15 +776,24 @@ class Cat:
         self.affection.add(-15 if name == 'flee' else 5)
         self.react(name)
 
+    def on_feed(self, _target, value, *_args):
+        if isinstance(value, Gdk.FileList):
+            files = value.get_files()
+            name = files[0].get_basename() if files else ''
+        else:  # a texture is a picture; a string is a link or a path
+            name = 'x.png' if isinstance(value, Gdk.Texture) else value.strip().rsplit('/', 1)[-1]
+        self.react('eat', food=food_kind(name))
+        return True
+
     def scratch(self):
         if self.reaction not in ('flee', 'roll'):
             self.affection.add(2)
             self.react('roll')
 
-    def react(self, name, frames=None):
+    def react(self, name, frames=None, food=None):
         if self.reaction == 'flee' and self.reaction_left > 0:
             return
-        self.reaction = name
+        self.reaction, self.food = name, food
         self.reaction_left = frames or (CAT_FLEE_FRAMES if name == 'flee' else CAT_REACTION_FRAMES)
         if self.stroll:
             self.stroll.stop()
@@ -740,7 +804,16 @@ class Cat:
         return self.reaction or cat_mood(
             self.cpu, self.music, recording=self.recording, looking=bool(self.look_left) or self.near,
             focus=self.focus, hungry=self.hungry, lonely=self.affection.value() <= LONELY,
-            night=hour >= 23 or hour < 5)
+            night=hour >= 23 or hour < 5, typing=self.pace)
+
+    def keys(self):
+        """Follow the typing: a jump per key, a sprint when fast, a yawn once you stop."""
+        pace, tired = self.typing.update(self.x11.idle_seconds(), self.x11.pointer(), time.monotonic())
+        if pace != self.pace:
+            self.pace = pace
+            self.redraw()
+        if tired and not (self.reaction or self.focus or self.recording or (self.stroll and self.stroll.walking)):
+            self.react('yawn', 20)
 
     def step(self):
         self.frame += 1
@@ -754,6 +827,8 @@ class Cat:
             self.redraw()
         if self.frame % 2 == 0:
             self.follow()
+        if self.x11:
+            self.keys()
         if self.frame % 8 == 0:  # CPU load over the last ~1.2 s
             now = cpu_times()
             if now and self.times and now[1] > self.times[1]:
@@ -799,5 +874,8 @@ class Cat:
             mood = 'run'
         sprites = CAT_SPRITES[mood]
         speed = {'run': 1, 'carry': 1, 'sleep': 8, 'hungry': 6}.get(mood, 3)
-        rows = sprites[self.frame // speed % len(sprites)]
+        rows = sprites[(self.typing.beats if mood == 'type' else self.frame // speed) % len(sprites)]
         paint(cr, shift_eyes(rows, self.gaze) if mood == 'look' else rows)
+        if mood == 'eat' and self.food:
+            cr.translate(26, 0)
+            paint(cr, FOOD_SPRITES[self.food])

@@ -18,8 +18,8 @@ from urllib.parse import unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # island_cat lives next to this file
 from island_cat import (  # noqa: E402,F401
-    BreakClock, NEAR_PX, CAT_COLORS, CAT_FLEE_FRAMES, CAT_SPRITES, Cat, STROLL_TITLE, Stroll, X11,
-    cat_mood, decayed, flee_offset, pet_reaction, shift_eyes,
+    BreakClock, NEAR_PX, CAT_COLORS, CAT_FLEE_FRAMES, CAT_SPRITES, Cat, FOOD_SPRITES, STROLL_TITLE, Stroll,
+    Typing, X11, cat_mood, decayed, flee_offset, food_kind, pet_reaction, shift_eyes,
 )
 
 from array import array
@@ -1072,6 +1072,7 @@ class DynamicIsland:
             self.x11 = X11(self._x11_lib, self._x11_dpy)
             self.cat.stroll = Stroll(self._cat_home, self.x11)
             self.cat.pointer = self._cat_pointer
+            self.cat.x11 = self.x11
         self._start_raise_watcher()
         self.refresh_status(force=True)
         self.poll_id = GLib.timeout_add(POLL_MS, self.refresh_status)
