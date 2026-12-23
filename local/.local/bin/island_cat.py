@@ -671,7 +671,7 @@ class Cat:
         self.area = self._drawing()
         self.big = self._drawing()   # the same cat beside a popup, which hides the top row
         self.area.set_cursor_from_name('pointer')
-        self.area.set_tooltip_text('Trái: vuốt ve · Phải: cho ăn · Lăn: gãi bụng')
+        self.area.set_tooltip_text('Left: pet · Right: feed · Scroll: belly rub')
         click = Gtk.GestureClick(button=0)
         click.connect('pressed', self.on_click)
         self.area.add_controller(click)

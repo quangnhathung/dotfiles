@@ -172,11 +172,11 @@ class DynamicIslandTests(unittest.TestCase):
     def test_power_events(self):
         event = MODULE['power_event']
         self.assertIsNone(event(None, (True, 15)))
-        self.assertIn('Pin yếu', event(None, (False, 15))[1])
-        self.assertIn('Pin yếu', event((False, 21), (False, 20))[1])
+        self.assertIn('Low battery', event(None, (False, 15))[1])
+        self.assertIn('Low battery', event((False, 21), (False, 20))[1])
         self.assertIsNone(event((False, 20), (False, 19)))
-        self.assertIn('Pin yếu', event((False, 11), (False, 10))[1])
-        self.assertIn('cắm', event((False, 50), (True, 50))[1])
+        self.assertIn('Low battery', event((False, 11), (False, 10))[1])
+        self.assertIn('connected', event((False, 50), (True, 50))[1])
         self.assertTrue(event((True, 15), (False, 15))[3])
         self.assertIsNone(event((None, None), (None, None)))
 

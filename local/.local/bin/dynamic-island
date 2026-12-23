@@ -227,7 +227,7 @@ def screen_record_command(mon_x, mon_y, mon_w, mon_h, out_path, audio='none',
     return cmd
 
 
-def rofi_pick(prompt, options, fmt='i', hint='Tìm kiếm...'):
+def rofi_pick(prompt, options, fmt='i', hint='Search...'):
     """Show a Rofi dmenu; return the index (fmt 'i') or text (fmt 's'), None if cancelled."""
     # Same popup as chrome-picker.sh (Account_Chrome_Manager), sized to the options.
     theme = Path.home() / '.config/rofi/chrome-menu.rasi'
@@ -292,7 +292,7 @@ def osd_content(kind, pct):
     """Return (icon, text, bar_fraction) for kind 'v'olume, 'm'uted or 'b'rightness."""
     pct = max(0, pct)
     if kind == 'm':
-        return '󰖁', 'Tắt tiếng', 0.0
+        return '󰖁', 'Muted', 0.0
     if kind == 'b':
         return '󰃠', f'{pct}%', min(pct, 100) / 100
     icon = '󰖁' if pct == 0 else ('󰕾' if pct >= 50 else '󰖀')
@@ -307,13 +307,13 @@ def power_event(prev, now):
     low = pct is not None and pct <= max(LOW_BATTERY)
     if None not in (online, was_online) and online != was_online:
         if online:
-            return '󰂄', f'Đã cắm sạc{level}', 2500, False
-        return ('󰂃' if low else '󰁹'), f'Đã rút sạc{level}', 2500, low
+            return '󰂄', f'Charger connected{level}', 2500, False
+        return ('󰂃' if low else '󰁹'), f'Charger unplugged{level}', 2500, low
     if online or pct is None:
         return None
     was = 101 if was_pct is None else was_pct
     if any(pct <= limit < was for limit in LOW_BATTERY):
-        return '󰂃', f'Pin yếu{level} - hãy cắm sạc', 5000, True
+        return '󰂃', f'Low battery{level} - plug in the charger', 5000, True
     return None
 
 
@@ -999,11 +999,11 @@ class DynamicIsland:
         self.tools_row.add_css_class('media-row')
         self.tools_row.set_opacity(0.0)
         self.dnd_btn = self._btn('󰂚', self.toggle_dnd)
-        self.dnd_btn.set_tooltip_text('Không làm phiền')
+        self.dnd_btn.set_tooltip_text('Do not disturb')
         self.notif_label = Gtk.Label(label='', xalign=0.0)
         self.notif_label.add_css_class('date-label')
         self.notif_label.set_hexpand(True)
-        self.timer_btn = self._btn('󰔛  Hẹn giờ', self.on_timer_button)
+        self.timer_btn = self._btn('󰔛  Timer', self.on_timer_button)
         for w in (self.dnd_btn, self.notif_label, self.timer_btn):
             self.tools_row.append(w)
         self.inner.append(self.tools_row)
@@ -1107,7 +1107,7 @@ class DynamicIsland:
         if isinstance(value, Gdk.Texture):  # bare image data: give it a file in tmpfs
             folder = RUNTIME / 'dynamic-island-tray'
             folder.mkdir(mode=0o700, exist_ok=True)
-            path = folder / f'anh-{time.strftime("%H%M%S")}-{time.monotonic_ns() % 1000}.png'
+            path = folder / f'image-{time.strftime("%H%M%S")}-{time.monotonic_ns() % 1000}.png'
             return [('file', str(path))] if value.save_to_png(str(path)) else []
         return [('file', f.get_path()) if f.get_uri_scheme() == 'file' else ('link', f.get_uri())
                 for f in value.get_files()]
@@ -1148,7 +1148,7 @@ class DynamicIsland:
         if items and self.cat:
             self.cat.react('carry')
         if rejected:
-            self.peek('󰉋', f'Khay đầy ({TRAY_MAX} mục), bỏ qua {rejected} mục', ms=2500)
+            self.peek('󰉋', f'Tray full ({TRAY_MAX} items), skipped {rejected}', ms=2500)
         return bool(items)
 
     def _remove_from_tray(self, item):
@@ -1226,7 +1226,7 @@ class DynamicIsland:
             self.dnd_btn.remove_css_class('mic-muted')
         self.dnd_pill.set_visible(self.dnd)
         self.dnd_pill.set_text(f'󰂛  {self.waiting}' if self.waiting else '󰂛')
-        self.notif_label.set_text(truncate_text(self.latest, 60) or 'Chưa có thông báo')
+        self.notif_label.set_text(truncate_text(self.latest, 60) or 'No notifications')
         self._fit_pills()
 
     def notify(self, app, replaces_id, summary, body='', actions=(), urgent=False):
@@ -1300,11 +1300,11 @@ class DynamicIsland:
         threading.Thread(target=self._timer_menu_worker, daemon=True).start()
 
     def _timer_menu_worker(self):
-        presets = ((25, '󰔟', 'Pomodoro'), (5, '󰅶', 'Nghỉ ngắn'), (15, '󰒲', 'Nghỉ dài'), (50, '󰓾', 'Tập trung'))
+        presets = ((25, '󰔟', 'Pomodoro'), (5, '󰅶', 'Short break'), (15, '󰒲', 'Long break'), (50, '󰓾', 'Focus'))
         choice = rofi_pick(
-            '󰔛  Hẹn giờ:',
-            [f'{icon}  {n}. {name} · {m} phút' for n, (m, icon, name) in enumerate(presets, 1)],
-            fmt='f|i', hint='Hoặc gõ số phút...',
+            '󰔛  Timer:',
+            [f'{icon}  {n}. {name} · {m} min' for n, (m, icon, name) in enumerate(presets, 1)],
+            fmt='f|i', hint='Or type minutes...',
         )
         # A typed number wins over the row rofi matched it to ("1" matches "1. Pomodoro").
         typed, _, row = (choice or '').partition('|')
@@ -1327,7 +1327,7 @@ class DynamicIsland:
             left = self.timer_end - time.clock_gettime(time.CLOCK_BOOTTIME)
             if left <= 0:
                 self.timer_end = left = None
-                done = f'Hết giờ · {self.timer_minutes} phút'
+                done = f'Time is up · {self.timer_minutes} min'
                 self.latest = done
                 self._close_popup(2)
                 self._update_notifications()
@@ -1338,7 +1338,7 @@ class DynamicIsland:
         if self.cat:
             self.cat.focus = left is not None
         self.timer_pill.set_text(f'󰔛  {text}')
-        self.timer_btn.set_label('󰔛  Hẹn giờ' if left is None else f'󰓛  {text}')
+        self.timer_btn.set_label('󰔛  Timer' if left is None else f'󰓛  {text}')
         if left is not None:
             self.ctx_pill.set_visible(False)
         self._fit_pills()
@@ -1364,11 +1364,11 @@ class DynamicIsland:
         if self.cat:
             online, pct = now
             self.cat.hungry = online is False and pct is not None and pct <= max(LOW_BATTERY)
-            if event and event[1].startswith('Đã cắm sạc'):
+            if event and event[1].startswith('Charger connected'):
                 self.cat.react('eat', 30)
             idle = self.x11.idle_seconds() if self.x11 else None
             if idle is not None and self.break_clock.update(idle, time.monotonic()) and not self.dnd:
-                self.peek('󰅶', 'Làm lâu rồi, nghỉ mắt chút đi!', ms=8000)
+                self.peek('󰅶', 'You have been at it a while, rest your eyes!', ms=8000)
                 self._cat_popup('block', 8000)
         return True
 
@@ -1469,7 +1469,7 @@ class DynamicIsland:
             except OSError:
                 pass
             if saved:
-                self._notify('Đã dừng quay màn hình', str(saved))
+                self._notify('Screen recording stopped', str(saved))
             self.refresh_status(force=True)
             return
 
@@ -1481,19 +1481,19 @@ class DynamicIsland:
         threading.Thread(target=self._record_menu_worker, args=(mon,), daemon=True).start()
 
     def _record_menu_worker(self, mon):
-        area_idx = rofi_pick('󰑋  Quay:', [
-            '󰍹  1. Toàn màn hình',
-            '󰆞  2. Chọn vùng tự do',
-            '󰖯  3. Chọn cửa sổ',
+        area_idx = rofi_pick('󰑋  Record:', [
+            '󰍹  1. Full screen',
+            '󰆞  2. Select region',
+            '󰖯  3. Select window',
         ])
         if area_idx is None:
             GLib.idle_add(self._finish_record_pick, None, None)
             return
-        audio_idx = rofi_pick('󰕾  Âm thanh:', [
-            '󰖁  1. Không âm thanh',
-            '󰕾  2. Âm thanh hệ thống',
-            '󰍬  3. Micro',
-            '󰋋  4. Hệ thống + Micro',
+        audio_idx = rofi_pick('󰕾  Audio:', [
+            '󰖁  1. No audio',
+            '󰕾  2. System audio',
+            '󰍬  3. Microphone',
+            '󰋋  4. System + Microphone',
         ])
         if audio_idx is None:
             GLib.idle_add(self._finish_record_pick, None, None)
@@ -1621,8 +1621,8 @@ class DynamicIsland:
             )
             self.rec_started = time.monotonic()
             self.rec_path = out
-            audio_names = {'none': 'không tiếng', 'system': 'hệ thống', 'mic': 'mic', 'both': 'hệ thống + mic'}
-            self._notify('Đang quay màn hình', f'{w}×{h} ({audio_names[audio]}) → {out.name}')
+            audio_names = {'none': 'no audio', 'system': 'system', 'mic': 'mic', 'both': 'system + mic'}
+            self._notify('Recording screen', f'{w}×{h} ({audio_names[audio]}) → {out.name}')
         except OSError:
             self.rec_proc = None
             self.rec_started = 0.0
@@ -1857,7 +1857,7 @@ class DynamicIsland:
             self.cam_exp_btn.set_label('   Capture: ON')
         else:
             self.cam_exp_btn.remove_css_class('cam-on')
-            self.cam_exp_btn.set_label('   Cam bận' if cam_busy else '   Capture')
+            self.cam_exp_btn.set_label('   Cam busy' if cam_busy else '   Capture')
 
         return False
 
