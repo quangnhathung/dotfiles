@@ -1,4 +1,4 @@
-# Arch Linux Dotfiles - Quang Nhật Hưng
+# Arch Linux Dotfiles
 
 > Personal Arch Linux dotfiles built on **bspwm**, a **Dynamic Island (GTK4/X11)** and **Catppuccin Mocha** -- lean, modern and fully keyboard-driven.
 
