@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""Bảng tra phím tắt (Super + /), đọc thẳng từ sxhkdrc nên luôn đúng với cấu hình."""
+import subprocess
+from pathlib import Path
+
+
+def parse(text):
+    """[(phím, mô tả)]: mô tả là dòng comment ngay trên phím, không có thì lấy lệnh."""
+    rows, note, key = [], '', None
+    for line in text.splitlines():
+        if line.startswith((' ', '\t')):
+            if key:
+                rows.append((key, note or line.strip().lstrip(';')))
+                key, note = None, ''
+        elif line.startswith('#'):
+            body = line[1:]
+            # "#<tab>command" belongs to a disabled binding, it describes nothing
+            note = '' if body.startswith('\t') else body.strip() or note
+        elif line.strip():
+            key = line.strip().replace('~', '')
+        else:
+            note = ''
+    return rows
+
+
+def main():
+    rows = parse((Path.home() / '.config/sxhkd/sxhkdrc').read_text())
+    subprocess.run(
+        ['rofi', '-dmenu', '-i', '-p', '󰌌  Phím tắt:',
+         '-theme', str(Path.home() / '.config/rofi/chrome-menu.rasi'),
+         '-theme-str', 'window { width: 1000px; } listview { lines: 16; } element { padding: 5px 10px; }'],
+        input='\n'.join(f'{key:<34} {note}' for key, note in rows), text=True,
+        stdout=subprocess.DEVNULL,
+    )
+
+
+if __name__ == '__main__':
+    main()

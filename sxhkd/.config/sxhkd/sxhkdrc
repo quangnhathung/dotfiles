@@ -2,20 +2,26 @@
 # wm independent hotkeys
 #
 
-# terminal emulator
+# Mở terminal (Alacritty)
 super + Return
 	alacritty
 
 # Focus-safe synchronous replay: the launcher returns once its overlay owns focus.
 # Keep both ~ and ; so sxhkd can hand off its active keyboard grab safely.
+# Chuyển cửa sổ bằng menu vòng tròn (mọi workspace)
 alt + ~Tab
     ;~/.local/bin/radial-menu-toggle --sxhkd
 
-# program launcher: half-wheel (press again to close)
+# Bảng tra phím tắt
+super + slash
+    ~/.local/bin/keys-help
+
+# Mở/đóng launcher nửa bánh xe
 super + space
     gapplication action io.dotfiles.WheelLauncher toggle || ~/.local/bin/wheel-launcher
 
 # classic rofi launcher (press again to close: kb-cancel in rofi/config.rasi)
+# Mở/đóng launcher Rofi
 super + shift + space
     rofi -show drun -theme ~/.config/rofi/config.rasi
 
@@ -23,22 +29,23 @@ super + shift + space
 # super + d
 # 	~/.local/bin/mac-dock-toggle --toggle
 
-# Dynamic Island notch (toggle show/hide)
+# Ẩn/hiện Dynamic Island
 super + i
 	~/.local/bin/dynamic-island-toggle --toggle
 
-# Screen recording (toggle via Dynamic Island)
+# Quay màn hình (bấm lần nữa để dừng)
 super + r
 	~/.local/bin/dynamic-island-toggle --record
 
-# Music player (kew in background tmux: super+m mở/đóng giao diện chọn bài, super+shift+m tắt nhạc)
+# Mở/đóng cửa sổ chọn nhạc (kew)
 super + m
 	~/.local/bin/kew-ui
 
+# Tắt hẳn nhạc (kew)
 super + shift + m
 	~/.local/bin/kew-ui --stop
 
-# make sxhkd reload its configuration file:
+# Nạp lại cấu hình phím tắt (sxhkd)
 super + Escape
 	pkill -USR1 -x sxhkd
 
@@ -46,13 +53,13 @@ super + Escape
 # bspwm hotkeys
 #
 
-# quit/restart bspwm
+# Thoát (q) / khởi động lại (r) bspwm
 super + alt + {q,r}
 	bspc {quit,wm -r}
 
 
 
-# close (w) and kill (shif + w)
+# Đóng cửa sổ / buộc tắt (thêm Shift)
 super + {_,shift + }w
 	bspc node -{c,k}
 
@@ -72,11 +79,11 @@ super + {_,shift + }w
 # state/flags
 #
 
-# set the window state
+# Cửa sổ dạng lát (t) / nổi (s) / toàn màn hình (f)
 super + {t,s,f}
 	bspc node -t {tiled,floating,fullscreen}
 
-# set the node flags
+# Khoá (l) / ghim mọi workspace (x) / giữ chỗ riêng (p) cho cửa sổ
 super + ctrl + {l,x,p}
 	bspc node -g {locked,sticky,private}
 
@@ -84,7 +91,7 @@ super + ctrl + {l,x,p}
 # focus/swap
 #
 
-# focus the node in the given direction
+# Chuyển focus theo hướng (phím số) / hoán đổi cửa sổ (thêm Shift)
 super + {_,shift + }{KP_Left,KP_Down,KP_Up,KP_Right}
 	bspc node -{f,s} {west,south,north,east}
 
@@ -96,11 +103,11 @@ super + {_,shift + }{KP_Left,KP_Down,KP_Up,KP_Right}
 #super + {_,shift + }c
 #	bspc node -f {next,prev}.local.!hidden.window
 
-# focus the next/previous desktop in the current monitor
+# Sang workspace trước / sau
 super + bracket{left,right}
 	bspc desktop -f {prev,next}.local
 
-# focus the last node/desktop
+# Quay lại cửa sổ (`) / workspace (Tab) vừa dùng
 super + {grave,Tab}
 	bspc {node,desktop} -f last
 
@@ -110,7 +117,7 @@ super + {grave,Tab}
 #	bspc node {older,newer} -f; \
 #	bspc wm -h on
 
-# focus or send to the given desktop
+# Đến workspace 1-9 / gửi cửa sổ sang đó (thêm Shift)
 super + {_,shift + }{1-9}
 	bspc {desktop -f,node -d} '^{1-9}'
 
@@ -118,19 +125,19 @@ super + {_,shift + }{1-9}
 # preselect
 #
 
-# preselect the direction
+# Chọn hướng đặt cửa sổ mở tiếp theo
 super + shift + {Left,Down,Up,Right}
 	bspc node -p {west,south,north,east}
 
-# preselect the ratio: chia tir leej cho vùng trống vwuaf tạo
+# Chọn tỉ lệ 0.1-0.9 cho chỗ đặt cửa sổ tiếp theo
 super + ctrl + {1-9}
 	bspc node -o 0.{1-9}
 
-# cancel the preselection for the focused node, Xóa vvungf trống
+# Huỷ chỗ đặt sẵn của cửa sổ đang chọn
 super + ctrl + space
 	bspc node -p cancel
 
-# cancel the preselection for the focused desktop, xóa tất cả
+# Huỷ tất cả chỗ đặt sẵn
 super + ctrl + shift + space
 	bspc query -N -d | xargs -I id -n 1 bspc node id -p cancel
 
@@ -138,11 +145,11 @@ super + ctrl + shift + space
 # move/resize
 #
 
-# expand a window by moving one of its side outward (Ra xa tâm)
+# Nới cửa sổ ra theo hướng mũi tên
 super + alt + {Left,Down,Up,Right}
 	bspc node -z {left -20 0,bottom 0 20,top 0 -20,right 20 0}
 
-# contract a window by moving one of its side inward (Lại gần tâm)
+# Thu cạnh cửa sổ vào trong
 super + ctrl + {Left,Down,Up,Right}
 	bspc node -z {right -20 0,top 0 20,bottom 0 -20,left 20 0}
 
@@ -150,23 +157,23 @@ super + ctrl + {Left,Down,Up,Right}
 #super + {Left,Down,Up,Right}
 #	bspc node -v {-20 0,0 20,0 -20,20 0}
 
-# Tăng sáng màn hình
+# Tăng độ sáng màn hình
 XF86MonBrightnessUp
 	~/.local/bin/brightness.sh up
 
-# Giảm sáng màn hình
+# Giảm độ sáng màn hình
 XF86MonBrightnessDown
 	~/.local/bin/brightness.sh down
 
-# Wallpaper previous
+# Hình nền trước
 super + Prior
     ~/.local/bin/wallpaper.sh prev
 
-# Wallpaper next
+# Hình nền sau
 super + Next
     ~/.local/bin/wallpaper.sh next
 
-# Wallpaper random
+# Hình nền ngẫu nhiên
 super + shift + Next
     ~/.local/bin/wallpaper.sh random
 # dynamic island (polybar - disabled)
@@ -181,31 +188,35 @@ XF86AudioRaiseVolume
 XF86AudioLowerVolume
 	~/.local/bin/volume.sh down
 
-# Tắt/Bật tiếng
+# Tắt/bật tiếng
 XF86AudioMute
 	~/.local/bin/volume.sh mute
 
-# Bật/Tắt micro (Mic Mute) - Giữ nguyên của bạn
+# Tắt/bật micro
 XF86AudioMicMute
 	wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle
 
+# Chụp ảnh: khoanh vùng và chỉnh sửa (Flameshot)
 super + Print
 	~/flameshot-13.3.AppImage gui
 
+# Chụp vùng chọn, lưu file và copy
 Print
 	~/flameshot-13.3.AppImage gui --accept-on-select -p ~/images/Screenshots -c
 
-# power menu
+# Menu nguồn: tắt, khởi động lại, khoá, ngủ, đăng xuất
 super + p
 	~/.local/bin/powermenu.sh
 
 # clip board
-# Clipboard manager (Greenclip via Rofi)
+# Lịch sử clipboard
 super + v
     rofi -modi "clipboard:greenclip print" -show clipboard -run-command '{cmd}' -theme ~/.config/rofi/greenclip.rasi && sleep 0.2 && xdotool key Shift+Insert
 
+# Chụp toàn màn hình, lưu file và copy
 shift + Print
     ~/flameshot-13.3.AppImage full -c -p ~/images/Screenshots
 
+# Chụp toàn màn hình vào clipboard
 ctrl + shift + Print
     ~/flameshot-13.3.AppImage full -c
