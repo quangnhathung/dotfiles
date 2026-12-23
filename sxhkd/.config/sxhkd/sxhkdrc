@@ -2,26 +2,26 @@
 # wm independent hotkeys
 #
 
-# Mở terminal (Alacritty)
+# Open terminal (Alacritty)
 super + Return
 	alacritty
 
 # Focus-safe synchronous replay: the launcher returns once its overlay owns focus.
 # Keep both ~ and ; so sxhkd can hand off its active keyboard grab safely.
-# Chuyển cửa sổ bằng menu vòng tròn (mọi workspace)
+# Switch windows with the radial menu (all workspaces)
 alt + ~Tab
     ;~/.local/bin/radial-menu-toggle --sxhkd
 
-# Bảng tra phím tắt
+# Shortcut list
 super + slash
     ~/.local/bin/keys-help
 
-# Mở/đóng launcher nửa bánh xe
+# Toggle half-wheel launcher
 super + space
     gapplication action io.dotfiles.WheelLauncher toggle || ~/.local/bin/wheel-launcher
 
 # classic rofi launcher (press again to close: kb-cancel in rofi/config.rasi)
-# Mở/đóng launcher Rofi
+# Toggle Rofi launcher
 super + shift + space
     rofi -show drun -theme ~/.config/rofi/config.rasi
 
@@ -29,23 +29,23 @@ super + shift + space
 # super + d
 # 	~/.local/bin/mac-dock-toggle --toggle
 
-# Ẩn/hiện Dynamic Island
+# Show/hide Dynamic Island
 super + i
 	~/.local/bin/dynamic-island-toggle --toggle
 
-# Quay màn hình (bấm lần nữa để dừng)
+# Record screen (press again to stop)
 super + r
 	~/.local/bin/dynamic-island-toggle --record
 
-# Mở/đóng cửa sổ chọn nhạc (kew)
+# Toggle music picker (kew)
 super + m
 	~/.local/bin/kew-ui
 
-# Tắt hẳn nhạc (kew)
+# Stop music (kew)
 super + shift + m
 	~/.local/bin/kew-ui --stop
 
-# Nạp lại cấu hình phím tắt (sxhkd)
+# Reload hotkey config (sxhkd)
 super + Escape
 	pkill -USR1 -x sxhkd
 
@@ -53,13 +53,13 @@ super + Escape
 # bspwm hotkeys
 #
 
-# Thoát (q) / khởi động lại (r) bspwm
+# Quit (q) / restart (r) bspwm
 super + alt + {q,r}
 	bspc {quit,wm -r}
 
 
 
-# Đóng cửa sổ / buộc tắt (thêm Shift)
+# Close window / kill (with Shift)
 super + {_,shift + }w
 	bspc node -{c,k}
 
@@ -79,11 +79,11 @@ super + {_,shift + }w
 # state/flags
 #
 
-# Cửa sổ dạng lát (t) / nổi (s) / toàn màn hình (f)
+# Window tiled (t) / floating (s) / fullscreen (f)
 super + {t,s,f}
 	bspc node -t {tiled,floating,fullscreen}
 
-# Khoá (l) / ghim mọi workspace (x) / giữ chỗ riêng (p) cho cửa sổ
+# Window locked (l) / sticky (x) / private (p)
 super + ctrl + {l,x,p}
 	bspc node -g {locked,sticky,private}
 
@@ -91,7 +91,7 @@ super + ctrl + {l,x,p}
 # focus/swap
 #
 
-# Chuyển focus theo hướng (phím số) / hoán đổi cửa sổ (thêm Shift)
+# Focus by direction (keypad) / swap (with Shift)
 super + {_,shift + }{KP_Left,KP_Down,KP_Up,KP_Right}
 	bspc node -{f,s} {west,south,north,east}
 
@@ -103,11 +103,11 @@ super + {_,shift + }{KP_Left,KP_Down,KP_Up,KP_Right}
 #super + {_,shift + }c
 #	bspc node -f {next,prev}.local.!hidden.window
 
-# Sang workspace trước / sau
+# Previous / next workspace
 super + bracket{left,right}
 	bspc desktop -f {prev,next}.local
 
-# Quay lại cửa sổ (`) / workspace (Tab) vừa dùng
+# Last window (`) / last workspace (Tab)
 super + {grave,Tab}
 	bspc {node,desktop} -f last
 
@@ -117,7 +117,7 @@ super + {grave,Tab}
 #	bspc node {older,newer} -f; \
 #	bspc wm -h on
 
-# Đến workspace 1-9 / gửi cửa sổ sang đó (thêm Shift)
+# Go to workspace 1-9 / send window (with Shift)
 super + {_,shift + }{1-9}
 	bspc {desktop -f,node -d} '^{1-9}'
 
@@ -125,19 +125,19 @@ super + {_,shift + }{1-9}
 # preselect
 #
 
-# Chọn hướng đặt cửa sổ mở tiếp theo
+# Preselect where the next window opens
 super + shift + {Left,Down,Up,Right}
 	bspc node -p {west,south,north,east}
 
-# Chọn tỉ lệ 0.1-0.9 cho chỗ đặt cửa sổ tiếp theo
+# Preselect size ratio 0.1-0.9
 super + ctrl + {1-9}
 	bspc node -o 0.{1-9}
 
-# Huỷ chỗ đặt sẵn của cửa sổ đang chọn
+# Cancel preselection on this window
 super + ctrl + space
 	bspc node -p cancel
 
-# Huỷ tất cả chỗ đặt sẵn
+# Cancel all preselections
 super + ctrl + shift + space
 	bspc query -N -d | xargs -I id -n 1 bspc node id -p cancel
 
@@ -145,11 +145,11 @@ super + ctrl + shift + space
 # move/resize
 #
 
-# Nới cửa sổ ra theo hướng mũi tên
+# Expand window toward the arrow
 super + alt + {Left,Down,Up,Right}
 	bspc node -z {left -20 0,bottom 0 20,top 0 -20,right 20 0}
 
-# Thu cạnh cửa sổ vào trong
+# Shrink window edge inward
 super + ctrl + {Left,Down,Up,Right}
 	bspc node -z {right -20 0,top 0 20,bottom 0 -20,left 20 0}
 
@@ -157,66 +157,66 @@ super + ctrl + {Left,Down,Up,Right}
 #super + {Left,Down,Up,Right}
 #	bspc node -v {-20 0,0 20,0 -20,20 0}
 
-# Tăng độ sáng màn hình
+# Brightness up
 XF86MonBrightnessUp
 	~/.local/bin/brightness.sh up
 
-# Giảm độ sáng màn hình
+# Brightness down
 XF86MonBrightnessDown
 	~/.local/bin/brightness.sh down
 
-# Hình nền trước
+# Previous wallpaper
 super + Prior
     ~/.local/bin/wallpaper.sh prev
 
-# Hình nền sau
+# Next wallpaper
 super + Next
     ~/.local/bin/wallpaper.sh next
 
-# Hình nền ngẫu nhiên
+# Random wallpaper
 super + shift + Next
     ~/.local/bin/wallpaper.sh random
 # dynamic island (polybar - disabled)
 # ctrl + b
 #     ~/.config/polybar/peek.sh
 
-# Tăng âm lượng
+# Volume up
 XF86AudioRaiseVolume
 	~/.local/bin/volume.sh up
 
-# Giảm âm lượng
+# Volume down
 XF86AudioLowerVolume
 	~/.local/bin/volume.sh down
 
-# Tắt/bật tiếng
+# Toggle mute
 XF86AudioMute
 	~/.local/bin/volume.sh mute
 
-# Tắt/bật micro
+# Toggle microphone
 XF86AudioMicMute
 	wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle
 
-# Chụp ảnh: khoanh vùng và chỉnh sửa (Flameshot)
+# Screenshot: select region and edit (Flameshot)
 super + Print
 	~/flameshot-13.3.AppImage gui
 
-# Chụp vùng chọn, lưu file và copy
+# Screenshot region, save and copy
 Print
 	~/flameshot-13.3.AppImage gui --accept-on-select -p ~/images/Screenshots -c
 
-# Menu nguồn: tắt, khởi động lại, khoá, ngủ, đăng xuất
+# Power menu: off, reboot, lock, sleep, log out
 super + p
 	~/.local/bin/powermenu.sh
 
 # clip board
-# Lịch sử clipboard
+# Clipboard history
 super + v
     rofi -modi "clipboard:greenclip print" -show clipboard -run-command '{cmd}' -theme ~/.config/rofi/greenclip.rasi && sleep 0.2 && xdotool key Shift+Insert
 
-# Chụp toàn màn hình, lưu file và copy
+# Screenshot full screen, save and copy
 shift + Print
     ~/flameshot-13.3.AppImage full -c -p ~/images/Screenshots
 
-# Chụp toàn màn hình vào clipboard
+# Screenshot full screen to clipboard
 ctrl + shift + Print
     ~/flameshot-13.3.AppImage full -c
