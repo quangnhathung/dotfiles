@@ -49,21 +49,33 @@ Các thành phần chính:
 | --- | --- |
 | <img src="docs/images/launcher.jpg" width="100%" alt="Half-wheel Launcher"/> | <img src="docs/images/radial.jpg" width="100%" alt="Radial Window Switcher"/> |
 
-| Dynamic Island mở rộng | Terminal (Alacritty + Fastfetch) |
+| Dynamic Island mở rộng (nhạc + khay file) | Terminal (Alacritty + Fastfetch) |
 | --- | --- |
-| <img src="docs/images/island-expanded.jpg" width="100%" alt="Dynamic Island mở rộng"/> | <img src="docs/images/terminal.jpg" width="100%" alt="Alacritty và Fastfetch"/> |
+| <img src="docs/images/island-expanded.jpg" width="100%" alt="Dynamic Island mở rộng với hàng nhạc và khay file"/> | <img src="docs/images/terminal.jpg" width="100%" alt="Alacritty và Fastfetch"/> |
 
 ### Trạng thái trên Dynamic Island
 
-| Âm lượng / độ sáng | Hẹn giờ | Thông báo |
-| --- | --- | --- |
-| <img src="docs/images/island-osd.jpg" width="100%" alt="OSD âm lượng"/> | <img src="docs/images/island-timer.jpg" width="100%" alt="Đếm ngược hẹn giờ"/> | <img src="docs/images/island-notify.jpg" width="100%" alt="Thông báo trên island"/> |
+| Sóng nhạc + số file đang giữ | Âm lượng / độ sáng |
+| --- | --- |
+| <img src="docs/images/island-music.jpg" width="100%" alt="Sóng nhạc và khay file"/> | <img src="docs/images/island-osd.jpg" width="100%" alt="OSD âm lượng"/> |
+
+| Hẹn giờ | Thông báo |
+| --- | --- |
+| <img src="docs/images/island-timer.jpg" width="100%" alt="Đếm ngược hẹn giờ"/> | <img src="docs/images/island-notify.jpg" width="100%" alt="Thông báo trên island"/> |
+
+### Mèo trên island
+
+<img src="docs/images/cat.png" width="100%" alt="Các dáng của mèo pixel"/>
 
 ### Menu Rofi
 
-| Launcher (`Super + Shift + Space`) | Quay màn hình | Hẹn giờ |
-| --- | --- | --- |
-| <img src="docs/images/rofi.jpg" width="100%" alt="Rofi drun"/> | <img src="docs/images/menu-record.jpg" width="100%" alt="Menu quay màn hình"/> | <img src="docs/images/menu-timer.jpg" width="100%" alt="Menu hẹn giờ"/> |
+| Launcher (`Super + Shift + Space`) | Bảng tra phím tắt (`Super + /`) |
+| --- | --- |
+| <img src="docs/images/rofi.jpg" width="100%" alt="Rofi drun"/> | <img src="docs/images/keys-help.jpg" width="100%" alt="Bảng tra phím tắt"/> |
+
+| Quay màn hình | Hẹn giờ |
+| --- | --- |
+| <img src="docs/images/menu-record.jpg" width="100%" alt="Menu quay màn hình"/> | <img src="docs/images/menu-timer.jpg" width="100%" alt="Menu hẹn giờ"/> |
 
 ---
 
@@ -302,6 +314,7 @@ nền. Lỗi khởi động nền nằm trong `$XDG_RUNTIME_DIR/radial-menu-daem
 | `Super + Space`                                  | Mở/đóng half-wheel launcher                             |
 | `Super + Shift + Space`                          | Mở/đóng Rofi app launcher                               |
 | `Super + P`                                      | Power menu                                              |
+| `Super + /`                                      | Bảng tra phím tắt                                       |
 | `Super + V`                                      | Lịch sử clipboard (Greenclip)                           |
 | `Super + I`                                      | Ẩn/hiện Dynamic Island (hover để mở rộng)               |
 | `Super + R`                                      | Quay màn hình (menu Rofi chọn vùng & âm thanh / dừng)   |
