@@ -41,15 +41,41 @@ Các thành phần chính:
 
 ## Ảnh Chụp
 
-> TODO: Thêm ảnh chụp desktop, rofi, polybar, terminal.
+### Desktop
 
-```
-[Desktop]   -> images/desktop.png
-[Rofi]      -> images/rofi.png
-[Polybar]   -> images/polybar.png
-[Terminal]  -> images/terminal.png
-[Powermenu] -> images/powermenu.png
-```
+<img src="docs/images/desktop.jpg" width="100%" alt="Desktop với Dynamic Island"/>
+
+| Half-wheel Launcher (`Super + Space`) | Radial Window Switcher (`Alt + Tab`) |
+| --- | --- |
+| <img src="docs/images/launcher.jpg" width="100%" alt="Half-wheel Launcher"/> | <img src="docs/images/radial.jpg" width="100%" alt="Radial Window Switcher"/> |
+
+| Dynamic Island mở rộng (nhạc + khay file) | Terminal (Alacritty + Fastfetch) |
+| --- | --- |
+| <img src="docs/images/island-expanded.jpg" width="100%" alt="Dynamic Island mở rộng với hàng nhạc và khay file"/> | <img src="docs/images/terminal.jpg" width="100%" alt="Alacritty và Fastfetch"/> |
+
+### Trạng thái trên Dynamic Island
+
+| Sóng nhạc + số file đang giữ | Âm lượng / độ sáng |
+| --- | --- |
+| <img src="docs/images/island-music.jpg" width="100%" alt="Sóng nhạc và khay file"/> | <img src="docs/images/island-osd.jpg" width="100%" alt="OSD âm lượng"/> |
+
+| Hẹn giờ | Thông báo |
+| --- | --- |
+| <img src="docs/images/island-timer.jpg" width="100%" alt="Đếm ngược hẹn giờ"/> | <img src="docs/images/island-notify.jpg" width="100%" alt="Thông báo trên island"/> |
+
+### Mèo trên island
+
+<img src="docs/images/cat.png" width="100%" alt="Các dáng của mèo pixel"/>
+
+### Menu Rofi
+
+| Launcher (`Super + Shift + Space`) | Bảng tra phím tắt (`Super + /`) |
+| --- | --- |
+| <img src="docs/images/rofi.jpg" width="100%" alt="Rofi drun"/> | <img src="docs/images/keys-help.jpg" width="100%" alt="Bảng tra phím tắt"/> |
+
+| Quay màn hình | Hẹn giờ |
+| --- | --- |
+| <img src="docs/images/menu-record.jpg" width="100%" alt="Menu quay màn hình"/> | <img src="docs/images/menu-timer.jpg" width="100%" alt="Menu hẹn giờ"/> |
 
 ---
 
@@ -60,6 +86,8 @@ Các thành phần chính:
 - **Quay màn hình đa chế độ (`Super + R`)** -- Menu Rofi chọn vùng (toàn màn hình / kéo chuột khoanh vùng tự do / chọn cửa sổ) + chọn âm thanh (không tiếng / hệ thống / mic / cả hai), xuất MP4 H.264/AAC vào `~/Videos/`.
 - **Capture webcam nhanh** -- Bật/tắt `mpv` low-latency `/dev/video0` ngay trên Dynamic Island (theo dõi riêng PID, chụp ảnh phím `s` vào `~/Pictures/`).
 - **Kew chạy ngầm qua `tmux` (`Super + M`)** -- Tự khởi động ngầm ở trạng thái tạm dừng khi vào máy; bấm `Super + M` mở cửa sổ nổi chọn bài, đóng cửa sổ nhạc vẫn chạy ngầm; điều khiển trực tiếp từ hàng 3 Dynamic Island.
+- **Mèo trên island** (`island_cat.py`) -- Ngủ khi rảnh, chạy khi CPU từ 50%, lắc lư khi `kew` phát nhạc, giơ máy ảnh khi quay màn hình, nằm đói khi pin từ 20% trở xuống và ăn khi cắm sạc, đội mũ ngủ sau 23 giờ. Thả file lên island thì mèo tha vào khay; thả lên mèo thì nó "ăn" (file không bị đụng tới). Chuột trái vuốt ve, phải cho ăn, lăn để gãi bụng, bấm dồn thì chạy trốn; mắt nhìn theo con trỏ ở gần. Lúc rảnh tự liếm lông, vươn vai, đuổi bướm, đi dạo dọc mép trên. Được chăm thì thân hơn, bỏ lâu thì dỗi. Làm liền 50 phút mèo ra nhắc nghỉ; đang hẹn giờ thì ngủ, hết giờ thì dậy đánh thức.
+- **Sóng nhạc & khay file trên island** -- Khi `kew` đang phát, island thu gọn hiện sóng nhạc thật của riêng `kew` (`parec`). Kéo file, link, đoạn chữ hoặc ảnh thả lên island để giữ tạm (tối đa 5, file chỉ giữ đường dẫn, web chỉ giữ link, mất khi đăng xuất); mở rộng island rồi kéo ra nơi khác, `✕` để bỏ.
 - **Half-wheel Launcher (`Super + Space`)** -- Nửa bánh xe ứng dụng ở cạnh phải: gõ để tìm (không cần dấu), cuộn hoặc `↑/↓` để xoay, `Enter`/click để mở, `Esc` để đóng. Rofi cũ chuyển sang `Super + Shift + Space`.
 - **Radial Window Switcher (`Alt + Tab`)** -- Chuyển nhanh cửa sổ mọi workspace bằng menu vòng tròn GTK4/X11.
 - **Catppuccin Mocha xuyên suốt** -- Đồng bộ từ terminal, bspwm, tmux, rofi đến dunst.
@@ -143,6 +171,8 @@ Danh sách đầy đủ và câu lệnh nằm trong [phần dependency](docs/ARC
 | Audio/Polybar  | PipeWire, `pipewire-pulse`, WirePlumber, `libpulse`                                                 |
 | Bộ gõ          | `fcitx5-unikey`, module GTK/Qt và biến môi trường phiên đăng nhập                                   |
 | Clipboard      | `rofi-greenclip` từ AUR                                                                             |
+| Khóa màn hình  | `i3lock`, `xss-lock` (khóa trước khi máy ngủ)                                                      |
+| USB            | `udiskie` (tự mount, báo trên Dynamic Island)                                                       |
 | Kew            | Gói `kew` từ Extra                                                                                  |
 | Screenshot     | Các binding hiện gọi `~/flameshot-13.3.AppImage`; chỉ cài gói `flameshot` chưa đủ                   |
 | Tmux           | Cài TPM riêng trước khi cài plugin                                                                  |
@@ -281,13 +311,16 @@ nền. Lỗi khởi động nền nằm trong `$XDG_RUNTIME_DIR/radial-menu-daem
 | Phím                                             | Chức năng                           |
 | ------------------------------------------------ | ----------------------------------- |
 | `Super + Enter`                                  | Mở terminal (Alacritty)                                 |
-| `Super + Space`                                  | Rofi app launcher                                       |
+| `Super + Space`                                  | Mở/đóng half-wheel launcher                             |
+| `Super + Shift + Space`                          | Mở/đóng Rofi app launcher                               |
+| `Super + P`                                      | Power menu                                              |
+| `Super + /`                                      | Bảng tra phím tắt                                       |
+| `Super + V`                                      | Lịch sử clipboard (Greenclip)                           |
 | `Super + I`                                      | Ẩn/hiện Dynamic Island (hover để mở rộng)               |
 | `Super + R`                                      | Quay màn hình (menu Rofi chọn vùng & âm thanh / dừng)   |
 | `Super + M`                                      | Mở/đóng cửa sổ nổi `kew` (nhạc vẫn chạy ngầm trong tmux)|
 | `Super + Shift + M`                              | Tắt hẳn `kew` chạy ngầm                                 |
 | `Alt + Tab`                                      | Radial window switcher                                  |
-| `Super + G`                                      | Chuyển đổi cửa sổ (Rofi)            |
 | `Super + w`                                      | Đóng cửa sổ                         |
 | `Super + Shift + w`                              | Kill cửa sổ                         |
 | `Super + f`                                      | Fullscreen                          |
@@ -305,9 +338,7 @@ nền. Lỗi khởi động nền nằm trong `$XDG_RUNTIME_DIR/radial-menu-daem
 | Phím                  | Chức năng                                                |
 | --------------------- | -------------------------------------------------------- |
 | `Super + 1-9`         | Chuyển đến workspace 1-9                                 |
-| `Super + 0`           | Binding cho workspace 10; hiện bspwm chỉ tạo 9 workspace |
 | `Super + Shift + 1-9` | Gửi cửa sổ đến workspace 1-9                             |
-| `Super + Shift + 0`   | Chỉ hoạt động sau khi bổ sung workspace 10               |
 | `Super + [/]`         | Workspace trước/sau                                      |
 | `Super + Tab`         | Workspace gần nhất                                       |
 
@@ -337,6 +368,8 @@ nền. Lỗi khởi động nền nằm trong `$XDG_RUNTIME_DIR/radial-menu-daem
 | `XF86AudioMicMute`      | Tắt mic                   |
 | `Super + Print`         | Flameshot GUI             |
 | `Print`                 | Chụp màn hình (auto-save) |
+| `Shift + Print`         | Chụp toàn màn hình, lưu và copy |
+| `Ctrl + Shift + Print`  | Chụp toàn màn hình vào clipboard |
 
 ### Bspwm & Sxhkd
 
@@ -416,7 +449,7 @@ Chức năng: Menu nguồn Rofi (grid layout, 5 tùy chọn).
 | ------------- | ------------------------------------ |
 | Tắt máy       | `systemctl poweroff`                 |
 | Khởi động lại | `systemctl reboot`                   |
-| Khóa màn hình | `betterlockscreen -l dim \|\| slock` |
+| Khóa màn hình | `i3lock -c 11111b` |
 | Ngủ           | `systemctl suspend`                  |
 | Đăng xuất     | `bspc quit`                          |
 
@@ -559,7 +592,7 @@ Polybar chạy nhưng chưa hiện là bình thường: nhấn **Ctrl + B** đ�
 - [ ] Package Nix / Home Manager
 - [ ] Theme switcher (Catppuccin flavors)
 - [ ] Tài liệu bằng tiếng Anh
-- [ ] Screenshots và GIF demo
+- [ ] GIF demo
 - [ ] Cấu hình GTK, Icon, Cursor
 - [ ] Cấu hình Zsh và oh-my-zsh
 - [ ] Cấu hình Neovim / IDE

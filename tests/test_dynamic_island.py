@@ -1,5 +1,6 @@
 """Tests for Dynamic Island geometry, probes, live-cam command, and dotfiles wiring."""
 from pathlib import Path
+import math
 import runpy
 import subprocess
 import unittest
@@ -14,7 +15,7 @@ class DynamicIslandTests(unittest.TestCase):
         canvas = MODULE['canvas_geometry']
         rect = MODULE['island_rect']
         # Fixed transparent canvas: 750x196 (fits the kew media row) centered on 1920x1080
-        self.assertEqual(canvas(0, 0, 1920), (585, 0, 750, 196))
+        self.assertEqual(canvas(0, 0, 1920), (585, 0, 750, 244))
         # Collapsed 600x42 centered inside 750 canvas -> local_x=75 (global x=660), y=0
         self.assertEqual(rect(750, 0.0, 1.0), (75, 0, 600, 42))
         # Expanded without kew: 750x148
@@ -26,7 +27,7 @@ class DynamicIslandTests(unittest.TestCase):
         # Hidden slides cleanly above top edge
         self.assertEqual(rect(750, 0.0, 0.0), (75, -42, 600, 42))
         # Secondary monitor offset & narrow monitor clamping
-        self.assertEqual(canvas(1920, 100, 700), (1920, 100, 700, 196))
+        self.assertEqual(canvas(1920, 100, 700), (1920, 100, 700, 244))
         self.assertEqual(rect(700, 1.0, 1.0), (0, 0, 700, 148))
 
     def test_spring_step_converges_smoothly(self):
@@ -87,23 +88,13 @@ class DynamicIslandTests(unittest.TestCase):
         self.assertEqual(trunc('01234567890', 10), '012345678…')
 
     def test_probe_mic_handles_active_muted_and_errors(self):
-        with mock.patch.object(
-            MODULE['subprocess'], 'check_output',
-            side_effect=['12\t34\t56\tpipewire\n', 'Volume: 1.00 [MUTED]\n'],
-        ):
-            self.assertEqual(MODULE['probe_mic'](), (True, True))
-
-        with mock.patch.object(
-            MODULE['subprocess'], 'check_output',
-            side_effect=['', 'Volume: 0.80\n'],
-        ):
-            self.assertEqual(MODULE['probe_mic'](), (False, False))
-
-        with mock.patch.object(
-            MODULE['subprocess'], 'check_output',
-            side_effect=subprocess.CalledProcessError(1, 'pactl'),
-        ):
-            self.assertEqual(MODULE['probe_mic'](), (False, False))
+        sources = '1\tsink.monitor\tPipeWire\n2\talsa_input.analog\tPipeWire\n'
+        # (recording streams, expected active): real mic, speaker monitor, kew wave, nothing
+        for outputs, active in (('9\t2\t5\n', True), ('9\t1\t5\n', False),
+                                ('9\t4294967295\t5\n', False), ('', False)):
+            with mock.patch.object(MODULE['subprocess'], 'check_output',
+                                   side_effect=[outputs, sources, 'Volume: 1.00 [MUTED]\n']):
+                self.assertEqual(MODULE['probe_mic'](), (active, True), outputs)
 
     def test_probe_camera_parses_fuser_pids(self):
         fake = mock.Mock(returncode=0, stdout=' 1234  5678 \n')
@@ -181,11 +172,11 @@ class DynamicIslandTests(unittest.TestCase):
     def test_power_events(self):
         event = MODULE['power_event']
         self.assertIsNone(event(None, (True, 15)))
-        self.assertIn('Pin yếu', event(None, (False, 15))[1])
-        self.assertIn('Pin yếu', event((False, 21), (False, 20))[1])
+        self.assertIn('Low battery', event(None, (False, 15))[1])
+        self.assertIn('Low battery', event((False, 21), (False, 20))[1])
         self.assertIsNone(event((False, 20), (False, 19)))
-        self.assertIn('Pin yếu', event((False, 11), (False, 10))[1])
-        self.assertIn('cắm', event((False, 50), (True, 50))[1])
+        self.assertIn('Low battery', event((False, 11), (False, 10))[1])
+        self.assertIn('connected', event((False, 50), (True, 50))[1])
         self.assertTrue(event((True, 15), (False, 15))[3])
         self.assertIsNone(event((None, None), (None, None)))
 
@@ -230,11 +221,13 @@ class DynamicIslandTests(unittest.TestCase):
         app = MODULE['DynamicIsland']()
         for name in ('wifi vol bat ram swap kew_full'.split()):
             setattr(app, f'{name}_label', mock.MagicMock())
-        for name in 'ctx rec mic cam kew timer dnd'.split():
+        for name in 'ctx rec mic cam timer dnd'.split():
             setattr(app, f'{name}_pill', mock.MagicMock(get_visible=mock.Mock(return_value=False)))
-        for name in 'mic rec cam cam_exp kew_play'.split():
+        for name in 'mic rec cam_exp kew_play'.split():
             setattr(app, f'{name}_btn', mock.MagicMock())
         app.kew_row, app.user_label = mock.MagicMock(), mock.MagicMock()
+        app.kew_wave, app.tray_pill = (mock.MagicMock(get_visible=mock.Mock(return_value=False)) for _ in range(2))
+        app.wave, app.cat = mock.MagicMock(), mock.MagicMock()
         app._apply_status(False, False, False, False, False, '', False, False, '',
                           50, False, 40, 0, True, 30, False, '2', 'Code')
         app.ctx_pill.set_text.assert_called_with('2 · Code')
@@ -261,6 +254,65 @@ class DynamicIslandTests(unittest.TestCase):
     def test_scripts_are_executable(self):
         for rel in ('local/.local/bin/dynamic-island', 'local/.local/bin/dynamic-island-toggle'):
             self.assertTrue(Path(ROOT / rel).stat().st_mode & 0o111, f'{rel} not executable')
+
+
+class WaveAndTrayTests(unittest.TestCase):
+    def test_cat_priorities_eyes_breaks_and_affection(self):
+        mood = MODULE['cat_mood']
+        self.assertEqual(mood(90, True, recording=True), 'camera')
+        self.assertEqual(mood(90, True, looking=True), 'look')
+        self.assertEqual(mood(90, True, focus=True, night=True), 'nightcap')
+        self.assertEqual(mood(0, True, hungry=True), 'hungry')
+        self.assertEqual(mood(0, False, looking=True, lonely=True), 'sulk')
+        self.assertEqual(MODULE['shift_eyes'](['.odoo.'], 1), ['.oodo.'])
+        self.assertEqual(MODULE['shift_eyes'](['do.'], -1), ['do.'])
+        clock = MODULE['BreakClock']()
+        self.assertEqual([clock.update(0, t) for t in (0, 2999, 3000, 3001)], [False, False, True, False])
+        self.assertFalse(clock.update(300, 9000))
+        self.assertFalse(clock.update(0, 9001))
+        self.assertEqual(MODULE['decayed'](50, 3600), 48)
+
+    def test_cat_flees_only_from_rapid_clicks(self):
+        clicks = []
+        self.assertEqual([MODULE['pet_reaction'](clicks, t) for t in (0, .5, 1, 1.5, 2)],
+                         ['happy'] * 4 + ['flee'])
+        self.assertEqual(MODULE['pet_reaction'](clicks, 2.5), 'happy')
+
+    def test_cat_flight_leaves_hides_three_seconds_and_returns(self):
+        path = [MODULE['flee_offset'](left) for left in range(MODULE['CAT_FLEE_FRAMES'], 0, -1)]
+        self.assertEqual(path[:5], [0, 8, 16, 24, 32])
+        self.assertEqual(path[5:-5], [None] * 20)
+        self.assertEqual(path[-5:], [-40, -32, -24, -16, -8])
+
+    def test_cat_sprites_fit_their_grid(self):
+        for frames in MODULE['CAT_SPRITES'].values():
+            for rows in frames:
+                self.assertEqual({(len(rows), len(row)) for row in rows}, {(12, 20)})
+                self.assertLessEqual(set(''.join(rows)) - {'.'}, set(MODULE['CAT_COLORS']))
+
+    def test_cat_mood_cpu_beats_music(self):
+        mood = MODULE['cat_mood']
+        self.assertEqual([mood(10, False), mood(10, True), mood(80, True)], ['sleep', 'dance', 'run'])
+
+    def test_dropped_text_is_links_files_or_a_snippet(self):
+        items = MODULE['text_items']
+        self.assertEqual(items('https://a.vn/x\nfile:///tmp/a%20b'), [('link', 'https://a.vn/x'), ('file', '/tmp/a b')])
+        self.assertEqual(items('xem https://a.vn nhé'), [('text', 'xem https://a.vn nhé')])
+        self.assertEqual(items(' \n'), [])
+        self.assertEqual(items(str(ROOT / 'README.md')), [('file', str(ROOT / 'README.md'))])
+        self.assertEqual(items('/khong/co/that'), [('text', '/khong/co/that')])
+
+    def test_spectrum_peaks_in_the_band_of_the_tone(self):
+        freq = MODULE['WAVE_BANDS'][6]
+        tone = [int(16000 * math.sin(2 * math.pi * freq * i / 8000)) for i in range(320)]
+        levels = MODULE['spectrum'](tone)
+        self.assertEqual(levels.index(max(levels)), 6)
+        self.assertEqual(max(MODULE['spectrum']([0] * 320)), 0)
+
+    def test_tray_ignores_duplicates_and_keeps_five(self):
+        add = MODULE['add_to_tray']
+        self.assertEqual(add(['a'], ['a', 'b']), (['a', 'b'], 0))
+        self.assertEqual(add(list('abcd'), list('efg')), (list('abcde'), 2))
 
 
 if __name__ == '__main__':

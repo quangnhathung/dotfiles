@@ -141,7 +141,7 @@ sudo pacman -S --needed fontconfig noto-fonts adwaita-fonts \
 sudo pacman -S --needed fcitx5 fcitx5-unikey fcitx5-gtk fcitx5-qt fcitx5-configtool
 
 # Ứng dụng có cấu hình trong repo
-sudo pacman -S --needed btop fastfetch mpv kew tmux slock
+sudo pacman -S --needed btop fastfetch mpv kew tmux i3lock xss-lock udiskie
 
 # Tùy chọn: chỉ cài nếu muốn bật lại Polybar hoặc dùng trình quản lý file Thunar
 # sudo pacman -S --needed polybar thunar gvfs tumbler
@@ -170,17 +170,16 @@ sudo pacman -S --needed btop fastfetch mpv kew tmux slock
 | ------------------ | ---------------------------- | -------------------------------------------------------- |
 | `picom-ftlabs-git` | Cần để giữ hiệu ứng hiện tại | Các khóa `animation-*` trong repo được viết cho fork này |
 | `rofi-greenclip`   | Cần cho clipboard Super + V  | Cung cấp lệnh `greenclip`                                |
-| `betterlockscreen` | Tùy chọn                     | Power menu thử lệnh này, rồi dùng `slock` nếu thất bại   |
 | `google-chrome`    | Tùy chọn                     | Cần nếu sử dụng Chrome profile picker                    |
 
-Các tên AUR được upstream hướng dẫn tại [Picom fork](https://github.com/r0-zero/picom), [Greenclip](https://github.com/erebe/greenclip) và [Betterlockscreen](https://github.com/betterlockscreen/betterlockscreen). Khi gói đổi tên hoặc không còn build được, kiểm tra upstream/PKGBUILD trước khi tiếp tục.
+Các tên AUR được upstream hướng dẫn tại [Picom fork](https://github.com/r0-zero/picom) và [Greenclip](https://github.com/erebe/greenclip). Khi gói đổi tên hoặc không còn build được, kiểm tra upstream/PKGBUILD trước khi tiếp tục.
 
 Nếu máy đã có `yay`:
 
 ```bash
 yay -S --needed picom-ftlabs-git rofi-greenclip
 # Chỉ khi dùng các tính năng tương ứng
-yay -S --needed betterlockscreen google-chrome
+yay -S --needed google-chrome
 ```
 
 Nếu chưa có AUR helper, có thể build từng gói bằng công cụ Arch hiện có. Ví dụ với Picom:
@@ -482,17 +481,10 @@ Mở tmux, nhấn **Ctrl + A**, nhả tay rồi **Shift + I** để cài plugin.
 
 ### 7.5 Khóa màn hình, clipboard và ứng dụng
 
-- Nếu cài Betterlockscreen, tạo cache ảnh trước bằng `betterlockscreen -u` với một ảnh có thật. Ví dụ nhập `lock_image` bên dưới. Power menu gọi `betterlockscreen -l dim`, rồi dùng `slock` nếu lệnh đầu thất bại. Xem [Betterlockscreen](https://github.com/betterlockscreen/betterlockscreen#usage).
+- Khóa màn hình dùng `i3lock`; `xss-lock` (chạy từ `bspwmrc`) khóa máy trước khi ngủ.
 - `bspwmrc` gọi `greenclip daemon`; kiểm tra tiến trình trước khi chạy thêm một daemon. Không cần khôi phục lịch sử clipboard để Super + V hoạt động.
 - Kew dùng `~/Musics` và tự khởi chạy ngầm ở trạng thái tạm dừng qua `kew-ui --start-paused` (tmux session `kew`). Kiểm tra bằng `playerctl -p kew status`; hàng 3 trên Dynamic Island tự hiện khi `kew` đang chạy (`Playing`/`Paused`).
 - Chrome picker dùng tên thư mục profile, không dùng tên hiển thị của tài khoản. Chỉ thử sau khi `google-chrome-stable` và các profile đã tồn tại.
-
-```bash
-read -r -p 'Đường dẫn đầy đủ tới ảnh khóa màn hình: ' lock_image
-if test -f "$lock_image"; then
-  betterlockscreen -u "$lock_image"
-fi
-```
 
 ### 7.6 Nạp cấu hình desktop
 
@@ -554,7 +546,7 @@ Kết quả mong đợi: X11 có `DISPLAY`, `bspwm` liệt kê **I đến IX**, 
 | Screenshot      | `Print` / `Super + Print`                                                               | Flameshot mở; lưu được vào `~/images/Screenshots`                                            |
 | Khóa màn hình   | `Super + P` rồi chọn khóa                                                               | Khóa được và mở lại bằng mật khẩu                                                            |
 
-Cấu hình bspwm hiện tạo 9 workspace nhưng sxhkd còn binding Super + 0 cho workspace thứ 10. Không coi Super + 0 là phép kiểm tra thành công bắt buộc; muốn dùng workspace thứ 10 cần chỉnh riêng cả cấu hình workspace và tài liệu.
+Cấu hình bspwm tạo 9 workspace và sxhkd chỉ gán Super + 1-9. Muốn dùng workspace thứ 10 cần chỉnh cả cấu hình workspace, sxhkd và tài liệu.
 
 ### 8.3 Kiểm thử script có sẵn trong repo
 

@@ -14,18 +14,32 @@ import subprocess
 import sys
 import threading
 import time
+from urllib.parse import unquote
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # island_cat lives next to this file
+from island_cat import (  # noqa: E402,F401
+    BreakClock, NEAR_PX, CAT_COLORS, CAT_FLEE_FRAMES, CAT_SPRITES, Cat, STROLL_TITLE, Stroll, X11,
+    cat_mood, decayed, flee_offset, pet_reaction, shift_eyes,
+)
+
+from array import array
 
 import cairo
 import gi
 gi.require_version('Gtk', '4.0')
 gi.require_version('GdkX11', '4.0')
-from gi.repository import Gtk, GdkX11, Gio, GLib, Pango  # noqa: F401
+from gi.repository import Gtk, Gdk, GdkX11, Gio, GLib, GObject, Pango  # noqa: F401
 
 TITLE = 'DynamicIsland'
 REGION_TITLE = 'DynamicIslandRegion'
 COLLAPSED_W, COLLAPSED_H = 600, 42
 EXPANDED_W, EXPANDED_H = 750, 148
 EXPANDED_MEDIA_H = 196
+TRAY_H = 48       # extra expanded row while files are held
+TRAY_MAX = 5
+WAVE_RATE = 8000
+WAVE_CHUNK = 320  # samples, 40 ms: 25 frames per second
+WAVE_BANDS = [90 * (3600 / 90) ** (i / 11) for i in range(12)]  # Hz, log spaced
 OSD_MS = 1500
 LOW_BATTERY = (10, 20)
 SPRING_STIFFNESS = 280.0
@@ -82,7 +96,7 @@ def canvas_geometry(mon_x, mon_y, mon_w):
     """Fixed transparent X11 window geometry so animations never resize X11."""
     w = min(EXPANDED_W, mon_w)
     x = mon_x + max(0, (mon_w - w) // 2)
-    return x, mon_y, w, EXPANDED_MEDIA_H
+    return x, mon_y, w, EXPANDED_MEDIA_H + TRAY_H
 
 
 def island_rect(canvas_w, expand_progress, show_progress=1.0, expanded_h=EXPANDED_H):
@@ -213,7 +227,7 @@ def screen_record_command(mon_x, mon_y, mon_w, mon_h, out_path, audio='none',
     return cmd
 
 
-def rofi_pick(prompt, options, fmt='i', hint='Tìm kiếm...'):
+def rofi_pick(prompt, options, fmt='i', hint='Search...'):
     """Show a Rofi dmenu; return the index (fmt 'i') or text (fmt 's'), None if cancelled."""
     # Same popup as chrome-picker.sh (Account_Chrome_Manager), sized to the options.
     theme = Path.home() / '.config/rofi/chrome-menu.rasi'
@@ -278,7 +292,7 @@ def osd_content(kind, pct):
     """Return (icon, text, bar_fraction) for kind 'v'olume, 'm'uted or 'b'rightness."""
     pct = max(0, pct)
     if kind == 'm':
-        return '󰖁', 'Tắt tiếng', 0.0
+        return '󰖁', 'Muted', 0.0
     if kind == 'b':
         return '󰃠', f'{pct}%', min(pct, 100) / 100
     icon = '󰖁' if pct == 0 else ('󰕾' if pct >= 50 else '󰖀')
@@ -293,13 +307,13 @@ def power_event(prev, now):
     low = pct is not None and pct <= max(LOW_BATTERY)
     if None not in (online, was_online) and online != was_online:
         if online:
-            return '󰂄', f'Đã cắm sạc{level}', 2500, False
-        return ('󰂃' if low else '󰁹'), f'Đã rút sạc{level}', 2500, low
+            return '󰂄', f'Charger connected{level}', 2500, False
+        return ('󰂃' if low else '󰁹'), f'Charger unplugged{level}', 2500, low
     if online or pct is None:
         return None
     was = 101 if was_pct is None else was_pct
     if any(pct <= limit < was for limit in LOW_BATTERY):
-        return '󰂃', f'Pin yếu{level} - hãy cắm sạc', 5000, True
+        return '󰂃', f'Low battery{level} - plug in the charger', 5000, True
     return None
 
 
@@ -447,7 +461,15 @@ def probe_mic():
             ['pactl', 'list', 'short', 'source-outputs'],
             text=True, stderr=subprocess.DEVNULL, timeout=0.6,
         )
-        active = bool(out.strip())
+        sources = subprocess.check_output(
+            ['pactl', 'list', 'short', 'sources'],
+            text=True, stderr=subprocess.DEVNULL, timeout=0.6,
+        )
+        # Only real inputs count: speaker monitors (the kew wave, system-audio
+        # recording) are not the microphone.
+        mics = {row.split('\t')[0] for row in sources.splitlines()
+                if not row.split('\t')[1].endswith('.monitor')}
+        active = any(row.split('\t')[1] in mics for row in out.splitlines())
     except (OSError, subprocess.SubprocessError):
         pass
     try:
@@ -477,6 +499,96 @@ def probe_camera(dev=VIDEO_DEV):
         return set()
 
 
+def spectrum(samples, rate=WAVE_RATE):
+    """Level (about 0..1) of each WAVE_BANDS frequency in 16-bit mono samples (Goertzel)."""
+    levels = []
+    for freq in WAVE_BANDS:
+        coeff = 2 * math.cos(2 * math.pi * freq / rate)
+        a = b = 0.0
+        for sample in samples:
+            a, b = sample + coeff * a - b, a
+        power = max(0.0, a * a + b * b - coeff * a * b)
+        levels.append(math.sqrt(power) * 2 / (len(samples) * 32768))
+    return levels
+
+
+def kew_stream():
+    """Index of kew's PulseAudio sink input, or None."""
+    try:
+        streams = json.loads(subprocess.check_output(
+            ['pactl', '-f', 'json', 'list', 'sink-inputs'], stderr=subprocess.DEVNULL, timeout=0.6,
+        ).decode(errors='replace'))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return next((s['index'] for s in streams
+                 if s.get('properties', {}).get('application.process.binary') == 'kew'), None)
+
+
+class WaveMeter:
+    """While active, record only kew's stream and report its spectrum to the GTK thread."""
+
+    def __init__(self, on_levels):
+        self.on_levels = on_levels
+        self.stop = None
+        self.proc = None
+
+    def set_active(self, active):
+        if active and self.stop is None:
+            self.stop = threading.Event()
+            threading.Thread(target=self._run, args=(self.stop,), daemon=True).start()
+        elif not active and self.stop is not None:
+            self.stop.set()
+            self.stop = None
+            if self.proc is not None:
+                self.proc.kill()  # unblocks the read
+
+    def _run(self, stop):
+        while not stop.is_set():
+            index = kew_stream()
+            if index is None:
+                stop.wait(1)
+                continue
+            try:
+                proc = self.proc = subprocess.Popen(
+                    ['parec', f'--monitor-stream={index}', '--raw', '--format=s16le',
+                     f'--rate={WAVE_RATE}', '--channels=1', '--latency-msec=40'],
+                    stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                )
+            except OSError:
+                return
+            checked = time.monotonic()
+            while not stop.is_set():
+                data = proc.stdout.read(WAVE_CHUNK * 2)
+                if len(data) < WAVE_CHUNK * 2:
+                    break
+                GLib.idle_add(self.on_levels, spectrum(array('h', data)))
+                if time.monotonic() - checked > 1:
+                    checked = time.monotonic()
+                    if kew_stream() != index:  # new track, new stream
+                        break
+            proc.kill()
+            proc.wait()
+            stop.wait(0.2)
+
+
+def add_to_tray(tray, paths, limit=TRAY_MAX):
+    """Return (new tray, how many did not fit); duplicates are ignored."""
+    new = list(dict.fromkeys([*tray, *paths]))
+    return new[:limit], max(0, len(new) - limit)
+
+
+def text_items(text):
+    """Dropped text -> [(kind, value)]: a list of URIs becomes files and links, the rest stays text."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if lines and all(re.fullmatch(r'(https?|ftp|file)://\S+', line) for line in lines):
+        return [('file', unquote(line[7:])) if line.startswith('file:///') else ('link', line)
+                for line in lines]
+    # VS Code and other Electron apps hand over a dragged file as its bare path.
+    if lines and all(line.startswith('/') and os.path.exists(line) for line in lines):
+        return [('file', line) for line in lines]
+    return [('text', text)] if lines else []
+
+
 def probe_kew():
     """Return (active, playing, title_artist) from playerctl for kew."""
     try:
@@ -499,7 +611,7 @@ def probe_kew():
 
 
 CSS = """
-window {
+window, window.background {
     background-color: transparent;
     box-shadow: none;
 }
@@ -558,6 +670,14 @@ scrolledwindow.island-clip, scrolledwindow.island-clip > viewport {
     background-color: rgba(180, 190, 254, 0.18);
     color: #B4BEFE;
 }
+.tray-chip {
+    border-radius: 999px;
+    background-color: rgba(255, 255, 255, 0.07);
+}
+button.ctrl-btn.tray-btn {
+    background-color: transparent;
+    padding: 2px 6px;
+}
 .pill-rec {
     background-color: rgba(243, 139, 168, 0.26);
     color: #F38BA8;
@@ -613,10 +733,6 @@ button.ctrl-btn {
     min-width: 28px;
     font-size: 12px;
     font-weight: 600;
-}
-button.top-btn {
-    padding: 2px 10px;
-    min-height: 24px;
 }
 button.ctrl-btn:hover {
     background-color: rgba(255, 255, 255, 0.16);
@@ -679,6 +795,14 @@ class DynamicIsland:
         self._power = None
         self.timer_end = None
         self.timer_minutes = 0
+        self.tray = []          # (kind, value) held for drag and drop, gone on logout
+        self._dragging = False
+        self.levels = [0.0] * len(WAVE_BANDS)
+        self.wave_peak = 0.02
+        self.wave = WaveMeter(self._on_levels)
+        self.cat = None
+        self.break_clock = BreakClock()
+        self.x11 = None
         self._x11_lib = None
         self._x11_dpy = None
         self._bspc_sub = None
@@ -736,7 +860,11 @@ class DynamicIsland:
 
         self.user_label = Gtk.Label(label=f'  {self.user}')
         self.user_label.add_css_class('user-label')
-        top.set_start_widget(self.user_label)
+        self.cat = Cat()
+        start = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        start.append(self.user_label)
+        start.append(self.cat.area)
+        top.set_start_widget(start)
 
         pills = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
         pills.set_halign(Gtk.Align.CENTER)
@@ -752,10 +880,18 @@ class DynamicIsland:
         self.cam_pill.add_css_class('pill-cam')
         self.cam_pill.set_visible(False)
 
-        self.kew_pill = Gtk.Label(label='')
-        self.kew_pill.add_css_class('pill')
-        self.kew_pill.add_css_class('pill-kew')
-        self.kew_pill.set_visible(False)
+        self.kew_wave = Gtk.DrawingArea()
+        self.kew_wave.set_content_width(58)
+        self.kew_wave.set_content_height(16)
+        self.kew_wave.add_css_class('pill')
+        self.kew_wave.add_css_class('pill-kew')
+        self.kew_wave.set_draw_func(self._draw_wave)
+        self.kew_wave.set_visible(False)
+
+        self.tray_pill = Gtk.Label(label='')
+        self.tray_pill.add_css_class('pill')
+        self.tray_pill.add_css_class('pill-ctx')
+        self.tray_pill.set_visible(False)
 
         self.rec_pill = Gtk.Label(label='')
         self.rec_pill.add_css_class('pill')
@@ -778,7 +914,7 @@ class DynamicIsland:
         self.ctx_pill.set_visible(False)
 
         for w in (self.ctx_pill, self.timer_pill, self.rec_pill, self.mic_pill,
-                  self.cam_pill, self.kew_pill, self.dnd_pill):
+                  self.cam_pill, self.kew_wave, self.tray_pill, self.dnd_pill):
             pills.append(w)
         top.set_center_widget(pills)
 
@@ -804,14 +940,7 @@ class DynamicIsland:
         self.clock_label = Gtk.Label(label=time.strftime('%H:%M'))
         self.clock_label.add_css_class('clock-label')
 
-        self.cam_btn = Gtk.Button(label='')
-        self.cam_btn.add_css_class('ctrl-btn')
-        self.cam_btn.add_css_class('top-btn')
-        self.cam_btn.set_focusable(False)
-        self.cam_btn.set_cursor_from_name('pointer')
-        self.cam_btn.connect('clicked', lambda *_: self.toggle_live_cam())
-
-        for w in (self.wifi_label, self.vol_label, self.bat_label, self.clock_label, self.cam_btn):
+        for w in (self.wifi_label, self.vol_label, self.bat_label, self.clock_label):
             right.append(w)
         top.set_end_widget(right)
         self.inner.append(top)
@@ -830,10 +959,11 @@ class DynamicIsland:
         self.osd_text = Gtk.Label()
         self.osd_text.add_css_class('osd-label')
         self.osd_text.set_ellipsize(Pango.EllipsizeMode.END)
+        self.cat.big.set_visible(False)
         popup_click = Gtk.GestureClick()
         popup_click.connect('pressed', self._on_popup_click)
         self.osd.add_controller(popup_click)
-        for w in (self.osd_icon, self.osd_bar, self.osd_text):
+        for w in (self.cat.big, self.osd_icon, self.osd_bar, self.osd_text):
             self.osd.append(w)
         self.inner.append(self.osd)
 
@@ -869,11 +999,11 @@ class DynamicIsland:
         self.tools_row.add_css_class('media-row')
         self.tools_row.set_opacity(0.0)
         self.dnd_btn = self._btn('󰂚', self.toggle_dnd)
-        self.dnd_btn.set_tooltip_text('Không làm phiền')
+        self.dnd_btn.set_tooltip_text('Do not disturb')
         self.notif_label = Gtk.Label(label='', xalign=0.0)
         self.notif_label.add_css_class('date-label')
         self.notif_label.set_hexpand(True)
-        self.timer_btn = self._btn('󰔛  Hẹn giờ', self.on_timer_button)
+        self.timer_btn = self._btn('󰔛  Timer', self.on_timer_button)
         for w in (self.dnd_btn, self.notif_label, self.timer_btn):
             self.tools_row.append(w)
         self.inner.append(self.tools_row)
@@ -905,6 +1035,19 @@ class DynamicIsland:
             self.kew_row.append(w)
         self.inner.append(self.kew_row)
 
+        # 4th row, only while files are held
+        self.tray_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6)
+        self.tray_row.add_css_class('media-row')
+        self.tray_row.set_visible(False)
+        self.tray_row.set_opacity(0.0)
+        self.inner.append(self.tray_row)
+
+        # Never MOVE: dragging text out of an editor must not delete it there.
+        drop = Gtk.DropTarget.new(GObject.TYPE_NONE, Gdk.DragAction.COPY | Gdk.DragAction.LINK)
+        drop.set_gtypes([Gdk.FileList, Gdk.Texture, GObject.TYPE_STRING])  # best match first
+        drop.connect('drop', self._on_drop)
+        self.island.add_controller(drop)
+
         self.island.set_child(self.inner)
         self.stage.put(self.island, 0, 0)
 
@@ -922,6 +1065,10 @@ class DynamicIsland:
         self.window.set_visible(False)
         self._update_notifications()
         self._x11_lib, self._x11_dpy = _load_x11()
+        if self._x11_lib:
+            self.x11 = X11(self._x11_lib, self._x11_dpy)
+            self.cat.stroll = Stroll(self._cat_home, self.x11)
+            self.cat.pointer = self._cat_pointer
         self._start_raise_watcher()
         self.refresh_status(force=True)
         self.poll_id = GLib.timeout_add(POLL_MS, self.refresh_status)
@@ -935,6 +1082,128 @@ class DynamicIsland:
         btn.set_cursor_from_name('pointer')
         btn.connect('clicked', lambda *_: callback())
         return btn
+
+    def _on_levels(self, levels):
+        self.wave_peak = max(self.wave_peak * 0.98, max(levels), 0.02)  # auto gain
+        self.levels = [max((new / self.wave_peak) ** 0.7, old * 0.72)
+                       for new, old in zip(levels, self.levels)]
+        self.kew_wave.queue_draw()
+        return False
+
+    def _draw_wave(self, _area, cr, width, height):
+        step = width / len(self.levels)
+        cr.set_source_rgb(0.706, 0.745, 0.996)
+        cr.set_line_width(max(2.0, step - 2))
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        for i, level in enumerate(self.levels):
+            half = max(0.5, min(1.0, level) * (height / 2 - 1.5))
+            cr.move_to((i + 0.5) * step, height / 2 - half)
+            cr.line_to((i + 0.5) * step, height / 2 + half)
+        cr.stroke()
+
+    def _dropped_items(self, value):
+        if isinstance(value, str):
+            return text_items(value)
+        if isinstance(value, Gdk.Texture):  # bare image data: give it a file in tmpfs
+            folder = RUNTIME / 'dynamic-island-tray'
+            folder.mkdir(mode=0o700, exist_ok=True)
+            path = folder / f'image-{time.strftime("%H%M%S")}-{time.monotonic_ns() % 1000}.png'
+            return [('file', str(path))] if value.save_to_png(str(path)) else []
+        return [('file', f.get_path()) if f.get_uri_scheme() == 'file' else ('link', f.get_uri())
+                for f in value.get_files()]
+
+    def _cat_screen_pos(self):
+        ok, box = self.cat.area.compute_bounds(self.window)
+        if not ok or not self._last_window_pos:
+            return None
+        return int(self._last_window_pos[0] + box.get_x()), int(self._last_window_pos[1] + box.get_y())
+
+    def _cat_home(self):
+        """(screen left, y, x of the cat) while it may go for a walk, else None."""
+        if not self.visible or self.expanded or self._osd_timer is not None or self._picking_record:
+            return None
+        pos = self._cat_screen_pos()
+        return (self.monitor_geometry().x, self._last_window_pos[1] + 2, pos[0]) if pos else None
+
+    def _cat_pointer(self):
+        pos, pointer = self._cat_screen_pos(), self.x11.pointer()
+        if not pos or not pointer:
+            return None
+        dx, dy = pointer[0] - pos[0] - 20, pointer[1] - pos[1] - 12
+        return dx if math.hypot(dx, dy) < NEAR_PX else None
+
+    def _cat_popup(self, name, ms):
+        """Show the cat beside the current popup, which covers its usual place."""
+        if self.cat:
+            self.cat.big.set_visible(True)
+            self.cat.set_active(True)
+            self.cat.react(name, ms // 150)
+
+    def _on_drop(self, _target, value, _x, _y):
+        if self._dragging:
+            return False  # one of our own chips
+        items = self._dropped_items(value)
+        self.tray, rejected = add_to_tray(self.tray, items)
+        self._update_tray()
+        if items and self.cat:
+            self.cat.react('carry')
+        if rejected:
+            self.peek('󰉋', f'Tray full ({TRAY_MAX} items), skipped {rejected}', ms=2500)
+        return bool(items)
+
+    def _remove_from_tray(self, item):
+        if item in self.tray:
+            self.tray.remove(item)
+            self._update_tray()
+
+    def _drag_done(self):
+        self._dragging = False
+        self.on_leave()
+        return False
+
+    def _tray_chip(self, item):
+        kind, value = item
+        label = {'file': os.path.basename(value),
+                 'link': '󰌷 ' + re.sub(r'^\w+://(www\.)?', '', value),
+                 'text': '󰉿 ' + ' '.join(value.split())}[kind]
+        chip = Gtk.Box()
+        chip.add_css_class('tray-chip')
+        name = self._btn(truncate_text(label, 12), lambda: None)
+        name.add_css_class('tray-btn')
+        name.set_tooltip_text(truncate_text(value, 300))
+        name.set_cursor_from_name('grab')
+        source = Gtk.DragSource(actions=Gdk.DragAction.COPY)  # never moves the original
+        source.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)  # beat the button's click
+        offers = []
+        if kind != 'text':
+            gfile = Gio.File.new_for_path(value) if kind == 'file' else Gio.File.new_for_uri(value)
+            files = Gdk.FileList.new_from_list([gfile])
+            offers.append(Gdk.ContentProvider.new_for_value(GObject.Value(Gdk.FileList, files)))
+        if kind != 'file':  # text fields take links and snippets as plain text
+            offers.append(Gdk.ContentProvider.new_for_value(GObject.Value(GObject.TYPE_STRING, value)))
+        source.set_content(Gdk.ContentProvider.new_union(offers))
+        source.connect('drag-begin', lambda *_: setattr(self, '_dragging', True))
+        source.connect('drag-end', lambda *_: self._drag_done())
+        source.connect('drag-cancel', lambda *_: self._drag_done())
+        name.add_controller(source)
+        close = self._btn('󰅖', lambda: self._remove_from_tray(item))
+        close.add_css_class('tray-btn')
+        chip.append(name)
+        chip.append(close)
+        return chip
+
+    def _update_tray(self):
+        while child := self.tray_row.get_first_child():
+            self.tray_row.remove(child)
+        for item in self.tray:
+            self.tray_row.append(self._tray_chip(item))
+        self.tray_row.set_visible(bool(self.tray))
+        self.tray_pill.set_visible(bool(self.tray))
+        self.tray_pill.set_text(f'󰉋  {len(self.tray)}')
+        self._fit_pills()
+        self.layout_island()
+        if self.visible:
+            self.update_input_region(self.expanded)
 
     def _kew_cmd(self, action):
         subprocess.Popen(
@@ -957,7 +1226,7 @@ class DynamicIsland:
             self.dnd_btn.remove_css_class('mic-muted')
         self.dnd_pill.set_visible(self.dnd)
         self.dnd_pill.set_text(f'󰂛  {self.waiting}' if self.waiting else '󰂛')
-        self.notif_label.set_text(truncate_text(self.latest, 60) or 'Chưa có thông báo')
+        self.notif_label.set_text(truncate_text(self.latest, 60) or 'No notifications')
         self._fit_pills()
 
     def notify(self, app, replaces_id, summary, body='', actions=(), urgent=False):
@@ -1031,11 +1300,11 @@ class DynamicIsland:
         threading.Thread(target=self._timer_menu_worker, daemon=True).start()
 
     def _timer_menu_worker(self):
-        presets = ((25, '󰔟', 'Pomodoro'), (5, '󰅶', 'Nghỉ ngắn'), (15, '󰒲', 'Nghỉ dài'), (50, '󰓾', 'Tập trung'))
+        presets = ((25, '󰔟', 'Pomodoro'), (5, '󰅶', 'Short break'), (15, '󰒲', 'Long break'), (50, '󰓾', 'Focus'))
         choice = rofi_pick(
-            '󰔛  Hẹn giờ:',
-            [f'{icon}  {n}. {name} · {m} phút' for n, (m, icon, name) in enumerate(presets, 1)],
-            fmt='f|i', hint='Hoặc gõ số phút...',
+            '󰔛  Timer:',
+            [f'{icon}  {n}. {name} · {m} min' for n, (m, icon, name) in enumerate(presets, 1)],
+            fmt='f|i', hint='Or type minutes...',
         )
         # A typed number wins over the row rofi matched it to ("1" matches "1. Pomodoro").
         typed, _, row = (choice or '').partition('|')
@@ -1058,26 +1327,30 @@ class DynamicIsland:
             left = self.timer_end - time.clock_gettime(time.CLOCK_BOOTTIME)
             if left <= 0:
                 self.timer_end = left = None
-                done = f'Hết giờ · {self.timer_minutes} phút'
+                done = f'Time is up · {self.timer_minutes} min'
                 self.latest = done
                 self._close_popup(2)
                 self._update_notifications()
                 self.peek('󰔛', done, ms=5000, urgent=True)
+                self._cat_popup('wake', 5000)
         text = '' if left is None else format_elapsed(math.ceil(left))
         self.timer_pill.set_visible(left is not None)
+        if self.cat:
+            self.cat.focus = left is not None
         self.timer_pill.set_text(f'󰔛  {text}')
-        self.timer_btn.set_label('󰔛  Hẹn giờ' if left is None else f'󰓛  {text}')
+        self.timer_btn.set_label('󰔛  Timer' if left is None else f'󰓛  {text}')
         if left is not None:
             self.ctx_pill.set_visible(False)
         self._fit_pills()
 
     def _fit_pills(self):
         """With 3+ badges, drop text and the user name so clock and battery stay on screen."""
-        pills = (self.timer_pill, self.rec_pill, self.mic_pill, self.cam_pill, self.kew_pill, self.dnd_pill)
+        pills = (self.timer_pill, self.rec_pill, self.mic_pill, self.cam_pill, self.kew_wave,
+                 self.tray_pill, self.dnd_pill)
         crowded = sum(p.get_visible() for p in pills) >= 3
         self.user_label.set_visible(not crowded)
         if crowded:
-            for pill in (self.mic_pill, self.cam_pill, self.kew_pill):
+            for pill in (self.mic_pill, self.cam_pill):
                 pill.set_text(pill.get_text()[:1])
 
     def _background_tick(self):
@@ -1088,11 +1361,22 @@ class DynamicIsland:
         if event:
             icon, text, ms, urgent = event
             self.peek(icon, text, ms=ms, urgent=urgent)
+        if self.cat:
+            online, pct = now
+            self.cat.hungry = online is False and pct is not None and pct <= max(LOW_BATTERY)
+            if event and event[1].startswith('Charger connected'):
+                self.cat.react('eat', 30)
+            idle = self.x11.idle_seconds() if self.x11 else None
+            if idle is not None and self.break_clock.update(idle, time.monotonic()) and not self.dnd:
+                self.peek('󰅶', 'You have been at it a while, rest your eyes!', ms=8000)
+                self._cat_popup('block', 8000)
         return True
 
     def peek(self, icon, text, fraction=None, ms=OSD_MS, urgent=False):
         """Show a message in the top row for ms, popping the island up if it is hidden."""
         self._close_popup(2)
+        if self.cat:
+            self.cat.big.set_visible(False)
         if not self.visible:
             self._peeking = True
             self.set_visible(True)
@@ -1130,6 +1414,8 @@ class DynamicIsland:
             self._osd_timer = None
         self.osd.set_visible(False)
         self.top.set_visible(True)
+        if self.cat:
+            self.cat.big.set_visible(False)
 
     def toggle_mic_mute(self):
         subprocess.Popen(
@@ -1183,7 +1469,7 @@ class DynamicIsland:
             except OSError:
                 pass
             if saved:
-                self._notify('Đã dừng quay màn hình', str(saved))
+                self._notify('Screen recording stopped', str(saved))
             self.refresh_status(force=True)
             return
 
@@ -1195,19 +1481,19 @@ class DynamicIsland:
         threading.Thread(target=self._record_menu_worker, args=(mon,), daemon=True).start()
 
     def _record_menu_worker(self, mon):
-        area_idx = rofi_pick('󰑋  Quay:', [
-            '󰍹  1. Toàn màn hình',
-            '󰆞  2. Chọn vùng tự do',
-            '󰖯  3. Chọn cửa sổ',
+        area_idx = rofi_pick('󰑋  Record:', [
+            '󰍹  1. Full screen',
+            '󰆞  2. Select region',
+            '󰖯  3. Select window',
         ])
         if area_idx is None:
             GLib.idle_add(self._finish_record_pick, None, None)
             return
-        audio_idx = rofi_pick('󰕾  Âm thanh:', [
-            '󰖁  1. Không âm thanh',
-            '󰕾  2. Âm thanh hệ thống',
-            '󰍬  3. Micro',
-            '󰋋  4. Hệ thống + Micro',
+        audio_idx = rofi_pick('󰕾  Audio:', [
+            '󰖁  1. No audio',
+            '󰕾  2. System audio',
+            '󰍬  3. Microphone',
+            '󰋋  4. System + Microphone',
         ])
         if audio_idx is None:
             GLib.idle_add(self._finish_record_pick, None, None)
@@ -1335,8 +1621,8 @@ class DynamicIsland:
             )
             self.rec_started = time.monotonic()
             self.rec_path = out
-            audio_names = {'none': 'không tiếng', 'system': 'hệ thống', 'mic': 'mic', 'both': 'hệ thống + mic'}
-            self._notify('Đang quay màn hình', f'{w}×{h} ({audio_names[audio]}) → {out.name}')
+            audio_names = {'none': 'no audio', 'system': 'system', 'mic': 'mic', 'both': 'system + mic'}
+            self._notify('Recording screen', f'{w}×{h} ({audio_names[audio]}) → {out.name}')
         except OSError:
             self.rec_proc = None
             self.rec_started = 0.0
@@ -1532,9 +1818,11 @@ class DynamicIsland:
         if cam_active:
             self.cam_pill.set_text('󰄀  Capture' if cam_live else '󰄀  Cam')
 
-        self.kew_pill.set_visible(kew_playing)
-        if kew_playing:
-            self.kew_pill.set_text(f'  {truncate_text(kew_text, 18)}')
+        self.kew_wave.set_visible(kew_playing)
+        self.wave.set_active(kew_playing and self.visible)
+        self.cat.music = kew_playing
+        self.cat.recording = rec_active
+        self.cat.set_active(self.visible)
 
         self.kew_row.set_visible(kew_active)
         if kew_active:
@@ -1565,13 +1853,11 @@ class DynamicIsland:
             self.rec_btn.set_label('󰑋  Record')
 
         if cam_live:
-            self.cam_btn.add_css_class('cam-on')
             self.cam_exp_btn.add_css_class('cam-on')
             self.cam_exp_btn.set_label('   Capture: ON')
         else:
-            self.cam_btn.remove_css_class('cam-on')
             self.cam_exp_btn.remove_css_class('cam-on')
-            self.cam_exp_btn.set_label('   Cam bận' if cam_busy else '   Capture')
+            self.cam_exp_btn.set_label('   Cam busy' if cam_busy else '   Capture')
 
         return False
 
@@ -1588,7 +1874,7 @@ class DynamicIsland:
 
     def _auto_collapse(self):
         self.leave_timer = None
-        if self.visible and self.expanded:
+        if self.visible and self.expanded and not self._dragging:
             self.set_expanded(False)
             if self._peeking and self._osd_timer is None:
                 self._peeking = False
@@ -1637,14 +1923,14 @@ class DynamicIsland:
 
     def current_expanded_h(self):
         m = max(0.0, min(1.0, self.media_progress))
-        return EXPANDED_H + (EXPANDED_MEDIA_H - EXPANDED_H) * m
+        return EXPANDED_H + (EXPANDED_MEDIA_H - EXPANDED_H) * m + (TRAY_H if self.tray else 0)
 
     def update_input_region(self, expanded_hit):
         """Restrict X11 pointer/click hit area to the visible notch so transparent margins pass through."""
         surface = self.window.get_surface() if self.window else None
         if surface is None:
             return
-        exp_h = EXPANDED_MEDIA_H if self.media_active else EXPANDED_H
+        exp_h = (EXPANDED_MEDIA_H if self.media_active else EXPANDED_H) + (TRAY_H if self.tray else 0)
         x, _y, w, h = island_rect(self.canvas_w, 1.0 if expanded_hit else 0.0, 1.0, expanded_h=exp_h)
         surface.set_input_region(cairo.Region(cairo.RectangleInt(x, 0, w, h)))
 
@@ -1655,7 +1941,7 @@ class DynamicIsland:
             return
         exp_h = self.current_expanded_h()
         w = min(float(self.canvas_w), COLLAPSED_W + (EXPANDED_W - COLLAPSED_W) * e)
-        h = max(1.0, min(float(EXPANDED_MEDIA_H), COLLAPSED_H + (exp_h - COLLAPSED_H) * e))
+        h = max(1.0, min(float(EXPANDED_MEDIA_H + TRAY_H), COLLAPSED_H + (exp_h - COLLAPSED_H) * e))
         x = max(0.0, (self.canvas_w - w) / 2.0)
         y = -h * (1.0 - s)
 
@@ -1686,6 +1972,7 @@ class DynamicIsland:
         self.bottom.set_opacity(fade)
         self.tools_row.set_opacity(fade)
         self.kew_row.set_opacity(fade * max(0.0, min(1.0, self.media_progress)))
+        self.tray_row.set_opacity(fade)
 
     def animate(self, target_show=None, target_expand=None, target_media=None):
         if self.leave_timer is not None:
@@ -1750,6 +2037,9 @@ class DynamicIsland:
             self.animate(target_show=1.0, target_expand=0.0, target_media=1.0 if self.media_active else 0.0)
         else:
             self.expanded = False
+            self.wave.set_active(False)
+            if self.cat:
+                self.cat.set_active(False)
             self.animate(target_show=0.0, target_expand=0.0)
 
     def set_expanded(self, expand):
@@ -1840,6 +2130,7 @@ class DynamicIsland:
         return True
 
     def shutdown(self):
+        self.wave.set_active(False)
         if self._bspc_sub is not None and self._bspc_sub.poll() is None:
             try:
                 self._bspc_sub.terminate()
