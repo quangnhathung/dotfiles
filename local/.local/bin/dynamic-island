@@ -16,6 +16,12 @@ import threading
 import time
 from urllib.parse import unquote
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # island_cat lives next to this file
+from island_cat import (  # noqa: E402,F401
+    BreakClock, NEAR_PX, CAT_COLORS, CAT_FLEE_FRAMES, CAT_SPRITES, Cat, STROLL_TITLE, Stroll, X11,
+    cat_mood, decayed, flee_offset, pet_reaction, shift_eyes,
+)
+
 from array import array
 
 import cairo
@@ -31,162 +37,6 @@ EXPANDED_W, EXPANDED_H = 750, 148
 EXPANDED_MEDIA_H = 196
 TRAY_H = 48       # extra expanded row while files are held
 TRAY_MAX = 5
-CAT_FRAME_MS = 150
-CAT_RUN_CPU = 50  # percent of all cores
-CAT_REACTION_FRAMES = 14  # about 2 s
-CAT_LOOK_FRAMES = 10      # about 1.5 s
-CAT_DASH_FRAMES = 5       # running off, and back
-CAT_FLEE_FRAMES = 20 + 2 * CAT_DASH_FRAMES  # 3 s away in between
-# Pixel art, 20x12 cells of 2 px: o fur, d eyes, z snore, n music note.
-# Black and white: a black cat would vanish on the island, so white fur and black eyes.
-CAT_COLORS = {'o': (1.0, 1.0, 1.0), 'd': (0.0, 0.0, 0.0),
-              'z': (1.0, 1.0, 1.0), 'n': (1.0, 1.0, 1.0)}
-CAT_SPRITES = {
-    'look': (
-        ('....................',
-         '...........o.....o..',
-         '...........oo...oo..',
-         '...........ooooooo..',
-         '...........odooodo..',
-         '...........odooodo..',
-         '...........ooooooo..',
-         '.....oooooooooooo...',
-         '...ooooooooooooooo..',
-         '...ooooooooooooooo..',
-         '..oooooooooooooooo..',
-         '..oooooooooooooooo..'),
-    ),
-    'happy': (
-        ('...o.....o..........',
-         '...oo...oo....oo.oo.',
-         '...ooooooo...ooooooo',
-         '...oddoddo....ooooo.',
-         '...ooooooo.....ooo..',
-         '....ooooo.......o...',
-         '......oooooo........',
-         '.....oooooooo....o..',
-         '....ooooooooo.....o.',
-         '....ooooooooo.....o.',
-         '....ooooooooo....o..',
-         '....oo.ooo.oooooo...'),
-        ('...o.....o....oo.oo.',
-         '...oo...oo...ooooooo',
-         '...ooooooo....ooooo.',
-         '...oddoddo.....ooo..',
-         '...ooooooo......o...',
-         '....ooooo...........',
-         '......oooooo........',
-         '.....oooooooo.....o.',
-         '....ooooooooo......o',
-         '....ooooooooo.....o.',
-         '....ooooooooo....o..',
-         '....oo.ooo.oooooo...'),
-    ),
-    'eat': (
-        ('....................',
-         '....................',
-         '....................',
-         '........o.....o.....',
-         '.o......oo...oo.....',
-         'o.......ooooooo.....',
-         'o.......oddoddo.....',
-         '.oooooooooooooo.....',
-         '..ooooooooooooo.....',
-         '..oooooooooooo.ooo.o',
-         '..oo..oo....oo.odooo',
-         '..oo..oo....oo.ooo.o'),
-        ('....................',
-         '....................',
-         '....................',
-         '....................',
-         '.o......o.....o.....',
-         'o.......oo...oo.....',
-         'o.......ooooooo.....',
-         '.oooooooooooooo.....',
-         '..ooooooddoddoo.....',
-         '..oooooooooooo..oo.o',
-         '..oo..oo....oo..dooo',
-         '..oo..oo....oo..oo.o'),
-    ),
-    'sleep': (
-        ('...............zzzz.',
-         '.................z..',
-         '................z...',
-         '...............zzzz.',
-         '...........o.....o..',
-         '...........oo...oo..',
-         '......ooooooooooooo.',
-         '....ooooooooooooooo.',
-         '...oooooooooddoooddo',
-         '...ooooooooooooooooo',
-         '..ooooooooooooooooo.',
-         '..oooooooooooooooo..'),
-        ('............zzzz....',
-         '..............z.....',
-         '.............z......',
-         '............zzzz....',
-         '...........o.....o..',
-         '...........oo...oo..',
-         '...........ooooooo..',
-         '.....oooooooooooooo.',
-         '...oooooooooddoooddo',
-         '...ooooooooooooooooo',
-         '..ooooooooooooooooo.',
-         '..oooooooooooooooo..'),
-    ),
-    'run': (
-        ('....................',
-         '....................',
-         '............o.....o.',
-         '..o.........oo...oo.',
-         '.o..........ooooooo.',
-         '.o..........oodoodo.',
-         '.o..........ooooooo.',
-         '..oooooooooooooooo..',
-         '...oooooooooooooo...',
-         '...oooooooooooooo...',
-         '..oo..oo....oo..oo..',
-         '.oo....oo..oo....oo.'),
-        ('....................',
-         '............o.....o.',
-         '.o..........oo...oo.',
-         '.o..........ooooooo.',
-         '.o..........oodoodo.',
-         '.o..........ooooooo.',
-         '..oooooooooooooooo..',
-         '...oooooooooooooo...',
-         '...oooooooooooooo...',
-         '....oo.oo....oo.oo..',
-         '.....ooo......ooo...',
-         '....................'),
-    ),
-    'dance': (
-        ('...o.....o..........',
-         '...oo...oo......nnn.',
-         '...ooooooo......n...',
-         '...odooodo......n...',
-         '...ooooooo....nnn...',
-         '....ooooo.....nnn...',
-         '......oooooo........',
-         '.....oooooooo....o..',
-         '....ooooooooo.....o.',
-         '....ooooooooo.....o.',
-         '....ooooooooo....o..',
-         '....oo.ooo.oooooo...'),
-        ('.......o.....o...nnn',
-         '.......oo...oo...n..',
-         '.......ooooooo...n..',
-         '.......odooodo.nnn..',
-         '.......ooooooo.nnn..',
-         '........ooooo.......',
-         '......oooooo......o.',
-         '.....oooooooo......o',
-         '....ooooooooo......o',
-         '....ooooooooo.....o.',
-         '....ooooooooo....o..',
-         '....oo.ooo.oooooo...'),
-    ),
-}
 WAVE_RATE = 8000
 WAVE_CHUNK = 320  # samples, 40 ms: 25 frames per second
 WAVE_BANDS = [90 * (3600 / 90) ** (i / 11) for i in range(12)]  # Hz, log spaced
@@ -721,131 +571,6 @@ class WaveMeter:
             stop.wait(0.2)
 
 
-def cpu_times():
-    """(busy, total) jiffies from /proc/stat, or None."""
-    try:
-        values = [int(v) for v in Path('/proc/stat').read_text().split('\n', 1)[0].split()[1:9]]
-    except (OSError, ValueError):
-        return None
-    return sum(values) - values[3] - values[4], sum(values)  # minus idle and iowait
-
-
-def pet_reaction(clicks, now, window=3.0, limit=5):
-    """Record a click in clicks (times); too many in a row scare the cat away."""
-    clicks[:] = [t for t in clicks if now - t < window] + [now]
-    if len(clicks) < limit:
-        return 'happy'
-    clicks.clear()
-    return 'flee'
-
-
-def flee_offset(left):
-    """Cat x offset with left frames of its escape to go; None while it is away."""
-    gone = CAT_FLEE_FRAMES - left
-    if gone < CAT_DASH_FRAMES:
-        return gone * 8          # runs out to the right
-    if left <= CAT_DASH_FRAMES:
-        return -left * 8         # and comes back from the left
-    return None
-
-
-def cat_mood(cpu_pct, music):
-    """A busy CPU beats music; with neither the cat sleeps."""
-    return 'run' if cpu_pct >= CAT_RUN_CPU else 'dance' if music else 'sleep'
-
-
-class Cat:
-    """A small cat drawn in cairo next to the user name; it only animates while shown."""
-
-    def __init__(self):
-        self.music = False
-        self.cpu = 0.0
-        self.frame = 0
-        self.timer = None
-        self.times = None
-        self.reaction, self.reaction_left = None, 0  # what a click made it do, in frames
-        self.clicks = []
-        self.look_left = 0  # frames the head stays up after the pointer touched it
-        self.area = Gtk.DrawingArea()
-        self.area.set_content_width(40)
-        self.area.set_content_height(24)
-        self.area.set_valign(Gtk.Align.CENTER)
-        self.area.set_draw_func(self.draw)
-        self.area.set_cursor_from_name('pointer')
-        self.area.set_tooltip_text('Trái: vuốt ve · Phải: cho ăn')
-        click = Gtk.GestureClick(button=0)
-        click.connect('pressed', self.on_click)
-        self.area.add_controller(click)
-        hover = Gtk.EventControllerMotion()
-        hover.connect('motion', lambda *_: self.look())
-        self.area.add_controller(hover)
-
-    def set_active(self, active):
-        if active and self.timer is None:
-            self.times = cpu_times()
-            self.timer = GLib.timeout_add(CAT_FRAME_MS, self.step)
-        elif not active and self.timer is not None:
-            GLib.source_remove(self.timer)
-            self.timer = None
-
-    def look(self):
-        # Hovering expands the island, which slides the cat away from the pointer: keep looking a while.
-        self.look_left = CAT_LOOK_FRAMES
-        self.area.queue_draw()
-
-    def on_click(self, gesture, *_args):
-        if self.reaction == 'flee':
-            return
-        feed = gesture.get_current_button() == 3
-        self.react('eat' if feed else pet_reaction(self.clicks, time.monotonic()))
-
-    def react(self, name):
-        self.reaction = name
-        self.reaction_left = CAT_FLEE_FRAMES if name == 'flee' else CAT_REACTION_FRAMES
-        self.area.queue_draw()
-
-    def step(self):
-        self.frame += 1
-        if self.look_left:
-            self.look_left -= 1
-            self.area.queue_draw()
-        if self.reaction:
-            self.reaction_left -= 1
-            if self.reaction_left <= 0:
-                self.reaction = None
-            self.area.queue_draw()
-        if self.frame % 8 == 0:  # CPU load over the last ~1.2 s
-            now = cpu_times()
-            if now and self.times and now[1] > self.times[1]:
-                self.cpu = 100 * (now[0] - self.times[0]) / (now[1] - self.times[1])
-            self.times = now
-        # A sleeping cat redraws 4x less often.
-        if cat_mood(self.cpu, self.music) != 'sleep' or self.frame % 4 == 0:
-            self.area.queue_draw()
-        return True
-
-    def draw(self, _area, cr, _width, _height):
-        mood = cat_mood(self.cpu, self.music)
-        # animation steps per second differ: running is quick, breathing is slow
-        mood = self.reaction or ('look' if self.look_left else mood)
-        if mood == 'flee':
-            offset = flee_offset(self.reaction_left)
-            if offset is None:
-                return
-            cr.translate(offset, 0)
-            mood = 'run'
-        sprites = CAT_SPRITES[mood]
-        speed = {'run': 1, 'sleep': 8}.get(mood, 3)
-        rows = sprites[self.frame // speed % len(sprites)]
-        cr.set_antialias(cairo.ANTIALIAS_NONE)
-        for y, row in enumerate(rows):
-            for x, pixel in enumerate(row):
-                if pixel != '.':
-                    cr.set_source_rgb(*CAT_COLORS[pixel])
-                    cr.rectangle(x * 2, y * 2, 2, 2)
-                    cr.fill()
-
-
 def add_to_tray(tray, paths, limit=TRAY_MAX):
     """Return (new tray, how many did not fit); duplicates are ignored."""
     new = list(dict.fromkeys([*tray, *paths]))
@@ -886,7 +611,7 @@ def probe_kew():
 
 
 CSS = """
-window {
+window, window.background {
     background-color: transparent;
     box-shadow: none;
 }
@@ -1076,6 +801,8 @@ class DynamicIsland:
         self.wave_peak = 0.02
         self.wave = WaveMeter(self._on_levels)
         self.cat = None
+        self.break_clock = BreakClock()
+        self.x11 = None
         self._x11_lib = None
         self._x11_dpy = None
         self._bspc_sub = None
@@ -1232,10 +959,11 @@ class DynamicIsland:
         self.osd_text = Gtk.Label()
         self.osd_text.add_css_class('osd-label')
         self.osd_text.set_ellipsize(Pango.EllipsizeMode.END)
+        self.cat.big.set_visible(False)
         popup_click = Gtk.GestureClick()
         popup_click.connect('pressed', self._on_popup_click)
         self.osd.add_controller(popup_click)
-        for w in (self.osd_icon, self.osd_bar, self.osd_text):
+        for w in (self.cat.big, self.osd_icon, self.osd_bar, self.osd_text):
             self.osd.append(w)
         self.inner.append(self.osd)
 
@@ -1337,6 +1065,10 @@ class DynamicIsland:
         self.window.set_visible(False)
         self._update_notifications()
         self._x11_lib, self._x11_dpy = _load_x11()
+        if self._x11_lib:
+            self.x11 = X11(self._x11_lib, self._x11_dpy)
+            self.cat.stroll = Stroll(self._cat_home, self.x11)
+            self.cat.pointer = self._cat_pointer
         self._start_raise_watcher()
         self.refresh_status(force=True)
         self.poll_id = GLib.timeout_add(POLL_MS, self.refresh_status)
@@ -1380,12 +1112,41 @@ class DynamicIsland:
         return [('file', f.get_path()) if f.get_uri_scheme() == 'file' else ('link', f.get_uri())
                 for f in value.get_files()]
 
+    def _cat_screen_pos(self):
+        ok, box = self.cat.area.compute_bounds(self.window)
+        if not ok or not self._last_window_pos:
+            return None
+        return int(self._last_window_pos[0] + box.get_x()), int(self._last_window_pos[1] + box.get_y())
+
+    def _cat_home(self):
+        """(screen left, y, x of the cat) while it may go for a walk, else None."""
+        if not self.visible or self.expanded or self._osd_timer is not None or self._picking_record:
+            return None
+        pos = self._cat_screen_pos()
+        return (self.monitor_geometry().x, self._last_window_pos[1] + 2, pos[0]) if pos else None
+
+    def _cat_pointer(self):
+        pos, pointer = self._cat_screen_pos(), self.x11.pointer()
+        if not pos or not pointer:
+            return None
+        dx, dy = pointer[0] - pos[0] - 20, pointer[1] - pos[1] - 12
+        return dx if math.hypot(dx, dy) < NEAR_PX else None
+
+    def _cat_popup(self, name, ms):
+        """Show the cat beside the current popup, which covers its usual place."""
+        if self.cat:
+            self.cat.big.set_visible(True)
+            self.cat.set_active(True)
+            self.cat.react(name, ms // 150)
+
     def _on_drop(self, _target, value, _x, _y):
         if self._dragging:
             return False  # one of our own chips
         items = self._dropped_items(value)
         self.tray, rejected = add_to_tray(self.tray, items)
         self._update_tray()
+        if items and self.cat:
+            self.cat.react('carry')
         if rejected:
             self.peek('󰉋', f'Khay đầy ({TRAY_MAX} mục), bỏ qua {rejected} mục', ms=2500)
         return bool(items)
@@ -1571,8 +1332,11 @@ class DynamicIsland:
                 self._close_popup(2)
                 self._update_notifications()
                 self.peek('󰔛', done, ms=5000, urgent=True)
+                self._cat_popup('wake', 5000)
         text = '' if left is None else format_elapsed(math.ceil(left))
         self.timer_pill.set_visible(left is not None)
+        if self.cat:
+            self.cat.focus = left is not None
         self.timer_pill.set_text(f'󰔛  {text}')
         self.timer_btn.set_label('󰔛  Hẹn giờ' if left is None else f'󰓛  {text}')
         if left is not None:
@@ -1597,11 +1361,22 @@ class DynamicIsland:
         if event:
             icon, text, ms, urgent = event
             self.peek(icon, text, ms=ms, urgent=urgent)
+        if self.cat:
+            online, pct = now
+            self.cat.hungry = online is False and pct is not None and pct <= max(LOW_BATTERY)
+            if event and event[1].startswith('Đã cắm sạc'):
+                self.cat.react('eat', 30)
+            idle = self.x11.idle_seconds() if self.x11 else None
+            if idle is not None and self.break_clock.update(idle, time.monotonic()) and not self.dnd:
+                self.peek('󰅶', 'Làm lâu rồi, nghỉ mắt chút đi!', ms=8000)
+                self._cat_popup('block', 8000)
         return True
 
     def peek(self, icon, text, fraction=None, ms=OSD_MS, urgent=False):
         """Show a message in the top row for ms, popping the island up if it is hidden."""
         self._close_popup(2)
+        if self.cat:
+            self.cat.big.set_visible(False)
         if not self.visible:
             self._peeking = True
             self.set_visible(True)
@@ -1639,6 +1414,8 @@ class DynamicIsland:
             self._osd_timer = None
         self.osd.set_visible(False)
         self.top.set_visible(True)
+        if self.cat:
+            self.cat.big.set_visible(False)
 
     def toggle_mic_mute(self):
         subprocess.Popen(
@@ -2044,6 +1821,7 @@ class DynamicIsland:
         self.kew_wave.set_visible(kew_playing)
         self.wave.set_active(kew_playing and self.visible)
         self.cat.music = kew_playing
+        self.cat.recording = rec_active
         self.cat.set_active(self.visible)
 
         self.kew_row.set_visible(kew_active)

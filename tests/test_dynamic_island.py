@@ -257,6 +257,21 @@ class DynamicIslandTests(unittest.TestCase):
 
 
 class WaveAndTrayTests(unittest.TestCase):
+    def test_cat_priorities_eyes_breaks_and_affection(self):
+        mood = MODULE['cat_mood']
+        self.assertEqual(mood(90, True, recording=True), 'camera')
+        self.assertEqual(mood(90, True, looking=True), 'look')
+        self.assertEqual(mood(90, True, focus=True, night=True), 'nightcap')
+        self.assertEqual(mood(0, True, hungry=True), 'hungry')
+        self.assertEqual(mood(0, False, looking=True, lonely=True), 'sulk')
+        self.assertEqual(MODULE['shift_eyes'](['.odoo.'], 1), ['.oodo.'])
+        self.assertEqual(MODULE['shift_eyes'](['do.'], -1), ['do.'])
+        clock = MODULE['BreakClock']()
+        self.assertEqual([clock.update(0, t) for t in (0, 2999, 3000, 3001)], [False, False, True, False])
+        self.assertFalse(clock.update(300, 9000))
+        self.assertFalse(clock.update(0, 9001))
+        self.assertEqual(MODULE['decayed'](50, 3600), 48)
+
     def test_cat_flees_only_from_rapid_clicks(self):
         clicks = []
         self.assertEqual([MODULE['pet_reaction'](clicks, t) for t in (0, .5, 1, 1.5, 2)],

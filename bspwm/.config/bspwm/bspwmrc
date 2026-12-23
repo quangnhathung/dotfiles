@@ -16,6 +16,7 @@ bspc rule -a '*:*:MacDock:*' manage=off state=floating layer=above
 bspc rule -a '*:*:DynamicIsland:*' manage=off state=floating layer=above
 bspc rule -a '*:*:WheelLauncher' state=fullscreen focus=on border=off
 bspc rule -a '*:*:DynamicIslandRegion:*' manage=off state=floating layer=above
+bspc rule -a '*:*:IslandCat:*' manage=off state=floating layer=above
 
 # Khởi động Dock GTK riêng (đã tạm tắt theo yêu cầu).
 # ~/.local/bin/mac-dock-toggle --start >/dev/null 2>&1 &
