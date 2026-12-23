@@ -46,6 +46,11 @@ picom --config ~/.config/picom/picom.conf &
 greenclip daemon &
 pgrep -x fcitx5 > /dev/null || fcitx5 -d &
 
+# Khóa màn hình trước khi máy ngủ (gập máy, suspend) và khi loginctl lock-session.
+pgrep -x xss-lock > /dev/null || xss-lock --transfer-sleep-lock -- i3lock --nofork -c 11111b &
+# Tự mount USB; thông báo hiện trên Dynamic Island.
+pgrep -x udiskie > /dev/null || udiskie &
+
 # Không tự tắt màn hình khi không sử dụng
 xset s off
 xset -dpms

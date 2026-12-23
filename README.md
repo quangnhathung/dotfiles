@@ -157,6 +157,8 @@ Danh sách đầy đủ và câu lệnh nằm trong [phần dependency](docs/ARC
 | Audio/Polybar  | PipeWire, `pipewire-pulse`, WirePlumber, `libpulse`                                                 |
 | Bộ gõ          | `fcitx5-unikey`, module GTK/Qt và biến môi trường phiên đăng nhập                                   |
 | Clipboard      | `rofi-greenclip` từ AUR                                                                             |
+| Khóa màn hình  | `i3lock`, `xss-lock` (khóa trước khi máy ngủ)                                                      |
+| USB            | `udiskie` (tự mount, báo trên Dynamic Island)                                                       |
 | Kew            | Gói `kew` từ Extra                                                                                  |
 | Screenshot     | Các binding hiện gọi `~/flameshot-13.3.AppImage`; chỉ cài gói `flameshot` chưa đủ                   |
 | Tmux           | Cài TPM riêng trước khi cài plugin                                                                  |
@@ -432,7 +434,7 @@ Chức năng: Menu nguồn Rofi (grid layout, 5 tùy chọn).
 | ------------- | ------------------------------------ |
 | Tắt máy       | `systemctl poweroff`                 |
 | Khởi động lại | `systemctl reboot`                   |
-| Khóa màn hình | `betterlockscreen -l dim \|\| slock` |
+| Khóa màn hình | `i3lock -c 11111b` |
 | Ngủ           | `systemctl suspend`                  |
 | Đăng xuất     | `bspc quit`                          |
 

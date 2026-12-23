@@ -18,7 +18,7 @@ chosen=$(echo -e "$options" | timeout 8 rofi -dmenu -markup-rows -format 'i' -kb
 case $chosen in
     0) systemctl poweroff ;;
     1) systemctl reboot ;;
-    2) betterlockscreen -l dim || slock ;;
+    2) i3lock -c 11111b ;;
     3) systemctl suspend ;;
     4) bspc quit ;;
 esac
