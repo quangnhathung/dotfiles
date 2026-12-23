@@ -1,12 +1,16 @@
 # Triển khai và khôi phục dotfiles trên Arch Linux
 
-Hướng dẫn này dùng để đưa bộ dotfiles hiện tại vào một tài khoản Arch mới hoặc khôi phục lại desktop sau khi cài lại hệ thống. Kết quả là môi trường **bspwm/X11**, Rofi, Dunst và Polybar Mocha Glass, radial window switcher, âm thanh, bộ gõ tiếng Việt và các ứng dụng có cấu hình trong repo.
+Hướng dẫn chi tiết từng bước để cài đặt bộ dotfiles hiện tại lên một máy **Arch Linux** mới (hoặc khôi phục sau khi cài lại hệ thống). Kết quả là môi trường **bspwm/X11**, **Dynamic Island (GTK4/X11)**, **Radial window switcher**, **Rofi**, **Dunst**, **kew chạy ngầm qua tmux**, âm thanh PipeWire, bộ gõ tiếng Việt Fcitx5 và các ứng dụng trong repo.
 
-**Điểm bắt đầu:** Arch đã hoạt động, có mạng, tài khoản thường có `sudo`, driver đồ họa phù hợp và cách đăng nhập vào phiên X11/bspwm. Phần cài Arch, phân vùng, bootloader, login manager và môi trường lập trình nằm ngoài quy trình này.
+**Yêu cầu tiên quyết (OS, công nghệ, cấu hình hệ thống):**
+- **Hệ điều hành:** Arch Linux (x86_64) đã cài đặt cơ bản, có kết nối mạng, tài khoản người dùng thường có `sudo`.
+- **Hiển thị & đồ họa:** Phiên **X11 / Xorg** hoạt động ổn định với driver đồ họa phù hợp (Intel/AMD/NVIDIA) và cách đăng nhập vào `bspwm` (qua Display Manager như `ly`/`lightdm`/`sddm` hoặc `startx`). *Không hỗ trợ Wayland.*
+- **Công nghệ cốt lõi sử dụng trong repo:** `bspwm` + `sxhkd`, `picom-ftlabs-git` (GLX + animations), **Python 3 hệ thống (`/usr/bin/python`) + GTK4 + PyGObject + Cairo + X11**, **PipeWire + WirePlumber**, **FFmpeg** (`x11grab` + `pulse`), **GNU Stow**, **tmux**, **Fcitx5**.
+- Phần phân vùng, bootloader, login manager và môi trường lập trình riêng nằm ngoài quy trình này.
 
-Các đường dẫn mặc định trong hướng dẫn là `~/dotfiles` và `~/.config`. Chạy lệnh bằng **Bash của người dùng thường**; chỉ các lệnh ghi rõ `sudo` mới cần quyền quản trị. Nếu vừa mở terminal mới, khai báo lại biến/array của bước đang làm. Đọc hết một bước trước khi chạy lệnh.
+Các đường dẫn mặc định trong hướng dẫn là `~/dotfiles` và `~/.config`. Chạy lệnh bằng **Bash của người dùng thường**; chỉ các lệnh ghi rõ `sudo` mới cần quyền quản trị.
 
-Đối chiếu cấu hình ngày **2026-10-15**. Arch là rolling release: kiểm tra tên gói và hướng dẫn upstream khi triển khai ở thời điểm khác; danh sách phiên bản sao lưu dùng để tra cứu, không phải yêu cầu hạ phiên bản hàng loạt.
+Đối chiếu cấu hình ngày **2026-12-22**. Arch là rolling release: kiểm tra tên gói và hướng dẫn upstream khi triển khai ở thời điểm khác.
 
 ## Mục lục
 
@@ -71,33 +75,29 @@ Không khôi phục socket/PID/log trong `/run/user/...` hoặc `/tmp`, dữ li�
 
 ## 2. Kiểm kê các phần sẽ triển khai
 
-| Gói Stow            | Đích chính                              | Vai trò và điều kiện                                                     |
-| ------------------- | --------------------------------------- | ------------------------------------------------------------------------ |
-| `bspwm`             | `~/.config/bspwm`                       | Workspace, window rules và autostart desktop                             |
-| `sxhkd`             | `~/.config/sxhkd`                       | Phím tắt; cần các script trong `local`                                   |
-| `local`             | `~/.local/bin`                          | Radial menu, wallpaper, volume, brightness, power menu, Chrome picker    |
-| `alacritty`         | `~/.config/alacritty`                   | Terminal mở bằng Super + Enter                                           |
-| `rofi`              | `~/.config/rofi`                        | Launcher, window switcher, power menu, clipboard; cần ảnh nền ngoài repo |
-| `picom`             | `~/.config/picom`                       | Blur, opacity, animation; cấu hình dùng fork `picom-ftlabs-git`          |
-| `dunst`             | `~/.config/dunst`                       | Thông báo và OSD âm lượng/độ sáng                                        |
-| `polybar`           | `~/.config/polybar`                     | Ctrl + B gọi chấm, click mở thanh; sau 120 giây thu về chấm              |
-| `fcitx5`            | `~/.config/fcitx5`                      | Layout US và Unikey; cần thêm môi trường input method                    |
-| `btop`, `fastfetch` | `~/.config/btop`, `~/.config/fastfetch` | Công cụ xem trạng thái hệ thống                                          |
-| `kew`               | `~/.config/kew`                         | Player dùng `~/Musics`; cache thư viện không cần triển khai              |
-| `mpv`               | `~/.config/mpv`                         | Cấu hình phát video có phần phụ thuộc GPU                                |
-| `thunar`, `xfce4`   | `~/.config/Thunar`, `~/.config/xfce4`   | Thunar, custom action, thiết lập xfconf                                  |
-| `gthumb`            | `~/.config/gthumb`                      | Bộ lọc ảnh; bỏ lịch sử file của máy cũ                                   |
-| `tmux`              | `~/.tmux.conf`                          | Cấu hình tmux; TPM được cài riêng                                        |
-| `bash`              | `~/.bashrc`                             | Tùy chọn; cần rà soát đường dẫn home và dòng khởi tạo pyenv              |
+| Gói Stow                 | Đích chính                              | Vai trò và trạng thái                                                                             |
+| ------------------------ | --------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `bspwm`                  | `~/.config/bspwm`                       | Workspace (I–IX), window rules (`DynamicIsland`, `KewUI`, `mpv`...) và autostart desktop          |
+| `sxhkd`                  | `~/.config/sxhkd`                       | Phím tắt (`Super + I`, `Super + R`, `Super + M`, `Alt + Tab`...); cần các script trong `local`    |
+| `local`                  | `~/.local/bin`                          | **Dynamic Island**, **kew-ui**, **Radial menu**, wallpaper, volume, brightness, powermenu, chrome |
+| `alacritty`              | `~/.config/alacritty`                   | Terminal mở bằng `Super + Enter`                                                                  |
+| `rofi`                   | `~/.config/rofi`                        | Launcher, chọn chế độ quay màn hình, window switcher, power menu, clipboard                       |
+| `picom`                  | `~/.config/picom`                       | Blur, opacity, animation (`picom-ftlabs-git`) + rule loại trừ cho `DynamicIsland`/`RadialMenu`    |
+| `dunst`                  | `~/.config/dunst`                       | Thông báo và OSD âm lượng/độ sáng/quay màn hình                                                   |
+| `fcitx5`                 | `~/.config/fcitx5`                      | Layout US và Unikey; cần thêm biến môi trường input method                                        |
+| `btop`, `fastfetch`      | `~/.config/btop`, `~/.config/fastfetch` | Công cụ xem trạng thái hệ thống                                                                   |
+| `kew`                    | `~/.config/kew`                         | Player nhạc terminal dùng `~/Musics` (chạy ngầm qua `tmux` + `kew-ui`)                            |
+| `mpv`                    | `~/.config/mpv`                         | Phát video & Capture webcam `/dev/video0` từ Dynamic Island                                       |
+| `tmux`                   | `~/.tmux.conf`                          | Terminal multiplexer (cần cho `kew-ui` chạy ngầm); TPM được cài riêng                             |
+| `polybar`, `mac-dock`    | `~/.config/polybar`, `~/.config/mac-dock` | **Tùy chọn (mặc định đang tắt trong `bspwmrc`/`sxhkdrc`)** — giữ sẵn cấu hình nếu muốn bật lại  |
+| `bash`                   | `~/.bashrc`                             | Tùy chọn; cần rà soát đường dẫn home và dòng khởi tạo `pyenv`                                     |
 
-**Các mục loại khỏi triển khai mặc định:**
+**Các mục không triển khai / đã loại khỏi repo:**
 
-- `fcitx/`: chứa dữ liệu D-Bus của Fcitx cũ gắn với machine ID; bộ gõ đang dùng là `fcitx5/`.
-- `gnupg/`, `vim/`: không có cấu hình được Git theo dõi để khôi phục.
-- `local/.local/bin/codex`: symlink tới bộ cài ngoài repo; `blackbox` và `blackbox.mjs`: launcher/công cụ riêng; `agy`: file local bị Git ignore. Chúng không phải dependency desktop.
-- `*.bak`, Kew `library.dat`, gThumb `history.xbel`, Fcitx5 `cached_layouts`: dữ liệu sao lưu/cache/lịch sử.
+- `thunar/`, `xfce4/`, `gthumb/`, `fcitx/`, `gnupg/`, `vim/`: đã gỡ khỏi repo vì chứa cache/lịch sử/machine-id cục bộ. Cài đặt riêng trên máy nếu cần.
+- `local/.local/bin/{agy,muse,claude,codex}`, `*.bak`, `kew/.config/kew/library.dat`, `fcitx5/.config/fcitx5/conf/cached_layouts`, `__pycache__/`: đã đưa vào `.gitignore` và loại trừ bằng bộ lọc Stow.
 
-**`.gitignore` không phải danh sách ignore của Stow.** Các lệnh ở mục 6 dùng danh sách gói rõ ràng, `--no-folding` và bộ lọc riêng để những file trên thực sự không được liên kết vào home.
+**`.gitignore` không phải danh sách ignore của Stow.** Các lệnh ở mục 6 dùng danh sách gói rõ ràng, `--no-folding` và bộ lọc riêng để những file trên không được liên kết vào home.
 
 <a id="dependency"></a>
 
@@ -121,16 +121,16 @@ Cài các nhóm dưới trong cùng đợt triển khai. Nếu đã qua một đ
 ```bash
 # Desktop và các lệnh mà bspwmrc/sxhkd/script trực tiếp gọi
 sudo pacman -S --needed \
-  bspwm sxhkd polybar rofi alacritty dunst feh \
+  bspwm sxhkd rofi alacritty dunst feh \
   xorg-xinput xorg-xsetroot xorg-xprop xorg-xrandr xdotool \
-  libnotify polkit-gnome brightnessctl util-linux coreutils
+  libnotify polkit-gnome brightnessctl util-linux coreutils psmisc
 
-# Radial menu: dùng Python hệ thống cùng GTK4/Cairo
+# Dynamic Island, Radial menu (và Mac Dock tùy chọn): Python hệ thống + GTK4/Cairo
 sudo pacman -S --needed python python-gobject python-cairo gtk4 libx11 libxext
 
-# Audio: wpctl, pactl và giao diện tương thích PulseAudio cho Polybar
+# Audio, media & quay màn hình (wpctl, pactl, playerctl, ffmpeg x11grab/pulse)
 sudo pacman -S --needed pipewire pipewire-audio pipewire-pulse \
-  pipewire-alsa wireplumber libpulse pavucontrol playerctl
+  pipewire-alsa wireplumber libpulse pavucontrol playerctl ffmpeg
 
 # Font và icon
 sudo pacman -S --needed fontconfig noto-fonts adwaita-fonts \
@@ -141,22 +141,26 @@ sudo pacman -S --needed fontconfig noto-fonts adwaita-fonts \
 sudo pacman -S --needed fcitx5 fcitx5-unikey fcitx5-gtk fcitx5-qt fcitx5-configtool
 
 # Ứng dụng có cấu hình trong repo
-sudo pacman -S --needed btop fastfetch mpv kew tmux thunar gthumb \
-  exo xfconf xfce4-settings thunar-volman gvfs tumbler slock
+sudo pacman -S --needed btop fastfetch mpv kew tmux slock
+
+# Tùy chọn: chỉ cài nếu muốn bật lại Polybar hoặc dùng trình quản lý file Thunar
+# sudo pacman -S --needed polybar thunar gvfs tumbler
 ```
 
-`ttf-jetbrains-mono-nerd` là tên gói font official hiện tại; `kew` cũng nằm trong Extra, nên không cần cài qua AUR. Radial menu dùng thêm **Adwaita Sans** và **Symbols Nerd Font**. Tham khảo [gói JetBrains Nerd](https://archlinux.org/packages/extra/any/ttf-jetbrains-mono-nerd/), [Symbols Nerd Font](https://archlinux.org/packages/extra/any/ttf-nerd-fonts-symbols/), [Kew](https://archlinux.org/packages/extra/x86_64/kew/) và [Unikey](https://archlinux.org/packages/extra/x86_64/fcitx5-unikey/).
+`ttf-jetbrains-mono-nerd` và `kew` đều nằm trong repo Extra official. Dynamic Island và Radial menu dùng `/usr/bin/python` (Python hệ thống), **Noto Sans**, **JetBrainsMono Nerd Font**, **Adwaita Sans** và **Symbols Nerd Font**.
 
-| Lệnh/thư viện       | Gói cung cấp                             | Dùng ở đâu                                  |
-| ------------------- | ---------------------------------------- | ------------------------------------------- |
-| `bspc`              | `bspwm`                                  | Window manager, radial menu                 |
-| `xprop`, `xdotool`  | `xorg-xprop`, `xdotool`                  | Radial menu, nâng Polybar, clipboard        |
-| `notify-send`       | `libnotify`                              | Thông báo script                            |
-| `wpctl`             | `wireplumber`                            | Âm lượng/micro                              |
-| `pactl`             | `libpulse`                               | Trạng thái ứng dụng thu âm                  |
-| `flock`, `timeout`  | `util-linux`, `coreutils`                | Khóa peek và giới hạn thời gian query       |
-| `gi`, `cairo`, GTK4 | `python-gobject`, `python-cairo`, `gtk4` | Renderer radial menu                        |
-| `exo-open`          | `exo`                                    | Custom action Open Terminal Here của Thunar |
+| Lệnh/thư viện       | Gói cung cấp                             | Dùng ở đâu                                             |
+| ------------------- | ---------------------------------------- | ------------------------------------------------------ |
+| `bspc`              | `bspwm`                                  | Window manager, Dynamic Island (workspace), Radial menu |
+| `xprop`, `xdotool`  | `xorg-xprop`, `xdotool`                  | Dynamic Island (window title/picker), Radial menu, clipboard |
+| `notify-send`       | `libnotify`                              | Thông báo quay màn hình, âm lượng, độ sáng             |
+| `wpctl`             | `wireplumber`                            | Âm lượng, tắt/bật micro trên Dynamic Island            |
+| `pactl`             | `libpulse`                               | Phát hiện micro đang thu & chọn nguồn audio quay màn hình |
+| `fuser`             | `psmisc`                                 | Phát hiện webcam `/dev/video0` đang được sử dụng       |
+| `ffmpeg`            | `ffmpeg`                                 | Quay màn hình (toàn màn hình / vùng / cửa sổ + audio)  |
+| `mpv`               | `mpv`                                    | Phát video & nút `Capture` webcam trên Dynamic Island  |
+| `playerctl`, `tmux` | `playerctl`, `tmux`                      | Điều khiển `kew` chạy ngầm (`kew-ui`) và hàng 3 Island |
+| `gi`, `cairo`, GTK4 | `python-gobject`, `python-cairo`, `gtk4` | Dynamic Island, Radial menu, Mac Dock                  |
 
 `nvidia-smi` thuộc hệ driver NVIDIA, thường do `nvidia-utils` cung cấp. Chỉ dùng khi máy đã có driver NVIDIA phù hợp; không cài driver NVIDIA chỉ để làm module GPU hiện chữ. Script GPU tự dò Intel và bỏ phần NVIDIA khi không lấy được dữ liệu.
 
@@ -214,7 +218,8 @@ Các alias trong `.bashrc` có nhắc NVM, pyenv, .NET, Docker, Android SDK, `ya
 Nếu chưa có bản checkout ở `~/dotfiles`:
 
 ```bash
-git clone https://github.com/quangnhathung/dotfiles.git "$HOME/dotfiles"
+# Clone nhánh dev (bản mới nhất có Dynamic Island & kew-ui) hoặc bỏ "-b dev" để lấy main
+git clone -b dev https://github.com/quangnhathung/dotfiles.git "$HOME/dotfiles"
 repo_root="$HOME/dotfiles"
 git -C "$repo_root" status --short
 ```
@@ -225,18 +230,20 @@ Nếu khôi phục từ bản sao có thay đổi chưa push, chép `repository`
 
 ```bash
 mkdir -p "$HOME/images/Wallpapers" "$HOME/images/Theme" \
-  "$HOME/images/Screenshots" "$HOME/Musics"
+  "$HOME/images/Screenshots" "$HOME/Musics" "$HOME/Videos" "$HOME/Pictures"
 ```
 
 Khôi phục hoặc chuẩn bị các file sau:
 
-| Tài nguyên                 | Yêu cầu                                          |
-| -------------------------- | ------------------------------------------------ |
-| `~/images/Wallpapers/`     | Có ít nhất một ảnh hợp lệ; chỉ nên chứa file ảnh |
-| `~/images/Theme/rofi.jpeg` | Nền launcher Rofi                                |
-| `~/images/Theme/menu.jpeg` | Nền power menu                                   |
-| `~/images/Screenshots/`    | Có quyền ghi để lưu ảnh chụp                     |
-| `~/Musics/`                | Có file nhạc nếu muốn sử dụng Kew                |
+| Tài nguyên                 | Yêu cầu                                                       |
+| -------------------------- | ------------------------------------------------------------- |
+| `~/images/Wallpapers/`     | Có ít nhất một ảnh hợp lệ; chỉ nên chứa file ảnh              |
+| `~/images/Theme/rofi.jpeg` | Nền launcher Rofi                                             |
+| `~/images/Theme/menu.jpeg` | Nền power menu                                                |
+| `~/images/Screenshots/`    | Có quyền ghi để lưu ảnh chụp Flameshot                        |
+| `~/Musics/`                | Thư mục chứa file nhạc cho `kew` / `kew-ui`                   |
+| `~/Videos/`                | Nơi lưu video quay màn hình (`rec_YYYYMMDD_HHMMSS.mp4`)       |
+| `~/Pictures/`              | Nơi lưu ảnh chụp từ Capture webcam (`cam_YYYYMMDD_HHMMSS.jpg`)|
 
 Script wallpaper hiện quét mọi file trong thư mục và chưa xử lý thư viện rỗng. Chưa có wallpaper thì **chưa gọi** script next/prev/random; thư mục rỗng có thể gây phép chia cho 0. Đường dẫn ảnh Rofi còn chứa username cố định, cần sửa ở mục 5.
 
@@ -315,13 +322,16 @@ Chạy bằng tài khoản thường. Bộ lọc dùng thống nhất cho dry-ru
 
 ```bash
 repo_root="$HOME/dotfiles"
-core_packages=(alacritty bspwm dunst fcitx5 local mac-dock picom polybar rofi sxhkd)
-app_packages=(btop fastfetch gthumb kew mpv thunar tmux xfce4)
+core_packages=(alacritty bspwm dunst fcitx5 local picom rofi sxhkd)
+app_packages=(btop fastfetch kew mpv tmux)
+# Tùy chọn nếu muốn triển khai thêm Polybar / Mac Dock (đang mặc định tắt trong bspwmrc/sxhkdrc):
+# optional_packages=(polybar mac-dock)
 stow_options=(
   --no-folding
   '--ignore=(^|/).*\.bak$'
-  '--ignore=(^|/)(library\.dat|history\.xbel|cached_layouts)$'
-  '--ignore=(^|/)(codex|blackbox|blackbox\.mjs|agy)$'
+  '--ignore=(^|/)(__pycache__|.*\.py[cod])$'
+  '--ignore=(^|/)(library\.dat|cached_layouts)$'
+  '--ignore=(^|/)(claude|codex|muse|muse-bin.*|agy)$'
 )
 ```
 
@@ -381,11 +391,10 @@ Git đã lưu quyền thực thi cho script. Nếu chuyển repo qua dạng lưu
 
 ```bash
 chmod +x "$repo_root/bspwm/.config/bspwm/bspwmrc"
-chmod +x "$repo_root/polybar/.config/polybar/launch.sh" \
-  "$repo_root/polybar/.config/polybar/peek.sh" \
-  "$repo_root/polybar/.config/polybar/scripts/gpu.sh" \
-  "$repo_root/polybar/.config/polybar/scripts/mic.sh"
-chmod +x "$repo_root/local/.local/bin/radial-menu" \
+chmod +x "$repo_root/local/.local/bin/dynamic-island" \
+  "$repo_root/local/.local/bin/dynamic-island-toggle" \
+  "$repo_root/local/.local/bin/kew-ui" \
+  "$repo_root/local/.local/bin/radial-menu" \
   "$repo_root/local/.local/bin/radial-menu-toggle" \
   "$repo_root/local/.local/bin/wallpaper.sh" \
   "$repo_root/local/.local/bin/volume.sh" \
@@ -400,7 +409,7 @@ Sửa một file qua symlink cũng có thể sửa nguồn trong repo. Một s�
 
 ## 7. Hoàn tất cấu hình từng thành phần
 
-### 7.1 Font, icon và radial menu
+### 7.1 Font, icon, Dynamic Island và radial menu
 
 ```bash
 fc-cache -f
@@ -408,14 +417,16 @@ fc-match 'Noto Sans'
 fc-match 'JetBrainsMono Nerd Font'
 fc-match 'Adwaita Sans'
 fc-match 'Symbols Nerd Font'
+/usr/bin/python "$HOME/.local/bin/dynamic-island" --check
 /usr/bin/python "$HOME/.local/bin/radial-menu" --check
 ```
 
-`fc-match` cần trả đúng họ font thay vì font fallback khác. Radial check phải in `OK: GTK ... Cairo ... X11`; lệnh này kiểm tra dependency, không mở menu. Dùng `/usr/bin/python` vì launcher hiện dùng Python hệ thống, không phải interpreter từ pyenv/venv.
+`fc-match` cần trả đúng họ font thay vì font fallback khác. Hai lệnh `--check` phải báo `OK` cho GTK4/Cairo/X11; dùng `/usr/bin/python` (Python hệ thống, không phải pyenv/venv).
 
-Icon ứng dụng dựa vào icon theme và file `.desktop`. Cài `papirus-icon-theme`/Adwaita; ứng dụng tự cài không có `.desktop` có thể xuất hiện bằng icon dự phòng.
-
-Hiệu ứng Polybar mở từ tâm cần `/usr/bin/python`, `libx11`, `libxext`, `xdotool` và extension X11 Shape. Ctrl + B gọi chấm đứng yên ở giữa mép trên; click chấm mở thanh và bắt đầu timer 120 giây khi mở hoàn toàn, sau đó thu về chấm. Nút `<` cuối thanh bên phải thu về orb ngay và hủy timer cũ; Ctrl + B khi đang hiện sẽ ẩn cả cụm. `launch.sh`/đăng nhập mới luôn bắt đầu ẩn cả hai bar. Cấu hình Picom loại Polybar khỏi zoom/fade, đồng thời bỏ blur và shadow riêng cho cửa sổ dot. Thanh hé lộ trong 1 giây, thu lại trong 1 giây; chữ giữ nguyên tỷ lệ. Có thể thử tắt animation bằng `POLYBAR_ANIMATION=0 ~/.config/polybar/peek.sh`. Khi helper lỗi, script tự chuyển trạng thái tức thời và ghi lý do vào log Polybar. Thời lượng chỉnh tại `OPEN_SECONDS` và `CLOSE_SECONDS` trong `polybar/.config/polybar/scripts/reveal.py`.
+- **Dynamic Island:** daemon tự khởi động nền cùng `bspwmrc` (mặc định ẩn; đổi `--start` thành `--show` trong `bspwmrc` nếu muốn hiện ngay khi đăng nhập). Bấm **`Super + I`** để ẩn/hiện (`600×42` ép sát mép trên `y = 0`), **rê chuột** vào để mở rộng mượt `750×148` (hoặc `750×196` khi có `kew` đang chạy).
+- **Quay màn hình:** bấm **`Super + R`** hoặc nút `Record` trên Dynamic Island để chọn vùng (toàn màn hình / kéo vùng tự do / chọn cửa sổ) và âm thanh (không tiếng / hệ thống / mic / cả hai); bấm lại `Super + R` để dừng và lưu vào `~/Videos/`.
+- **Kew chạy ngầm:** `bspwmrc` tự gọi `kew-ui --start-paused` để nạp sẵn thư viện `~/Musics` đã trộn ngẫu nhiên ở trạng thái `Paused` trong `tmux` session `kew`. Bấm **`Super + M`** (hoặc click tên bài trên Dynamic Island) để mở cửa sổ nổi chọn bài; đóng cửa sổ (`Super + W`) nhạc vẫn chạy ngầm; **`Super + Shift + M`** tắt hẳn `kew`.
+- **Polybar & Mac Dock:** hiện được giữ nguyên code cấu hình nhưng **đã tắt mặc định** (comment trong `bspwmrc` và `sxhkdrc`). Nếu muốn bật lại, bỏ comment các dòng tương ứng và cài thêm `polybar`.
 
 ### 7.2 Bộ gõ Fcitx5
 
@@ -473,8 +484,7 @@ Mở tmux, nhấn **Ctrl + A**, nhả tay rồi **Shift + I** để cài plugin.
 
 - Nếu cài Betterlockscreen, tạo cache ảnh trước bằng `betterlockscreen -u` với một ảnh có thật. Ví dụ nhập `lock_image` bên dưới. Power menu gọi `betterlockscreen -l dim`, rồi dùng `slock` nếu lệnh đầu thất bại. Xem [Betterlockscreen](https://github.com/betterlockscreen/betterlockscreen#usage).
 - `bspwmrc` gọi `greenclip daemon`; kiểm tra tiến trình trước khi chạy thêm một daemon. Không cần khôi phục lịch sử clipboard để Super + V hoạt động.
-- Kew dùng `~/Musics`; mở player rồi kiểm tra `playerctl -l`. Module nhạc trên Polybar được cấu hình cho player tên `kew`, tự ẩn khi player không chạy.
-- Thunar có custom action qua `exo-open --launch TerminalEmulator`; nếu chưa chọn terminal mặc định, mở `xfce4-mime-settings` (gói `xfce4-settings`) và chọn Alacritty trong Preferred Applications. Phần chọn ứng dụng mặc định đã chuyển từ Exo sang xfce4-settings; xem [tài liệu Xfce](https://docs.xfce.org/xfce/exo/preferred-applications). Thoát Thunar/ứng dụng Xfce trước khi khôi phục các file xfconf để tránh bị tiến trình cũ ghi đè.
+- Kew dùng `~/Musics` và tự khởi chạy ngầm ở trạng thái tạm dừng qua `kew-ui --start-paused` (tmux session `kew`). Kiểm tra bằng `playerctl -p kew status`; hàng 3 trên Dynamic Island tự hiện khi `kew` đang chạy (`Playing`/`Paused`).
 - Chrome picker dùng tên thư mục profile, không dùng tên hiển thị của tài khoản. Chỉ thử sau khi `google-chrome-stable` và các profile đã tồn tại.
 
 ```bash
@@ -486,19 +496,19 @@ fi
 
 ### 7.6 Nạp cấu hình desktop
 
-**Sau triển khai lần đầu, đăng xuất rồi đăng nhập lại vào phiên bspwm hiện có.** Cách này nạp đồng thời môi trường bộ gõ và các tiến trình autostart. `bspwmrc` sẽ gọi sxhkd, radial daemon, Picom, Polybar, Dunst, wallpaper, Flameshot, Greenclip, Fcitx5 và polkit agent.
+**Sau triển khai lần đầu, đăng xuất rồi đăng nhập lại vào phiên bspwm hiện có.** Cách này nạp đồng thời môi trường bộ gõ và các tiến trình autostart. `bspwmrc` sẽ gọi `sxhkd`, `dynamic-island`, `kew-ui --start-paused`, `radial-menu`, `picom`, `dunst`, `wallpaper.sh`, Flameshot, Greenclip, Fcitx5 và polkit agent.
 
 Khi chỉ sửa một thành phần trong phiên đã hoạt động, dùng lệnh riêng:
 
-| Thành phần  | Lệnh nạp lại                                  | Điều kiện                                                       |
-| ----------- | --------------------------------------------- | --------------------------------------------------------------- |
-| sxhkd       | `pkill -USR1 -u "$(id -u)" -x sxhkd`          | Daemon đang chạy                                                |
-| Polybar     | `~/.config/polybar/launch.sh`                 | Khởi động lại island và để ẩn                                   |
-| Mac Dock    | `~/.local/bin/mac-dock-toggle --status`       | Dock GTK hiển thị mặc định; chỉ scroll khi nội dung vượt 90%; `Super + D` để hiện/ẩn |
-| Dunst       | `dunstctl reload ~/.config/dunst/dunstrc`     | Dunst đang sở hữu notification service                          |
-| Picom fork  | `pkill -USR1 -u "$(id -u)" -x picom`          | Tiến trình đang chạy với config này; kiểm tra diagnostics trước |
-| Radial menu | `radial-menu-toggle --stop`, sau đó `--start` | Dùng đường dẫn đầy đủ dưới `~/.local/bin` nếu chưa có PATH      |
-| Tmux        | `tmux source-file ~/.tmux.conf`               | Có tmux server                                                  |
+| Thành phần     | Lệnh nạp lại                                            | Điều kiện                                                        |
+| -------------- | ------------------------------------------------------- | ---------------------------------------------------------------- |
+| Dynamic Island | `dynamic-island-toggle --stop && dynamic-island-toggle --start` | Dùng đường dẫn `~/.local/bin/...` nếu chưa có trong `PATH` |
+| Kew chạy ngầm  | `kew-ui --stop && kew-ui --start-paused`                | Khởi động lại session tmux `kew` ở trạng thái tạm dừng           |
+| sxhkd          | `pkill -USR1 -u "$(id -u)" -x sxhkd`                    | Daemon đang chạy                                                 |
+| Dunst          | `dunstctl reload ~/.config/dunst/dunstrc`               | Dunst đang sở hữu notification service                           |
+| Picom fork     | `pkill -USR1 -u "$(id -u)" -x picom`                    | Tiến trình đang chạy với config này; kiểm tra diagnostics trước  |
+| Radial menu    | `radial-menu-toggle --stop && radial-menu-toggle --start` | Dùng đường dẫn `~/.local/bin/...` nếu chưa có trong `PATH`     |
+| Tmux           | `tmux source-file ~/.tmux.conf`                         | Có tmux server                                                   |
 
 `bspc wm -r` chạy lại `bspwmrc`. Picom, polkit agent, Flameshot và Greenclip trong file này chưa có guard chống khởi động lặp, nên không dùng reload toàn bộ bspwm như cách reload mọi theme. Nếu cần sửa workspace/window rules, lưu công việc và dùng phiên đăng nhập mới.
 
@@ -513,37 +523,36 @@ printf 'Session=%s Display=%s\n' "${XDG_SESSION_TYPE:-unknown}" "${DISPLAY:-unse
 bspc query -D --names
 pgrep -a -u "$(id -u)" -x sxhkd
 pgrep -a -u "$(id -u)" -x picom
-pgrep -a -u "$(id -u)" -x polybar
 pgrep -a -u "$(id -u)" -x dunst
 pgrep -a -u "$(id -u)" -x fcitx5
+"$HOME/.local/bin/dynamic-island-toggle" --status
 "$HOME/.local/bin/radial-menu-toggle" --status
+tmux has-session -t kew && playerctl -p kew status
 picom --config "$HOME/.config/picom/picom.conf" --diagnostics
 ```
 
-Kết quả mong đợi: X11 có `DISPLAY`, bspwm liệt kê **I đến IX**, các daemon chính có mặt, radial báo ready. Polybar chạy nhưng ẩn mặc định là trạng thái đúng.
+Kết quả mong đợi: X11 có `DISPLAY`, `bspwm` liệt kê **I đến IX**, `dynamic-island-toggle --status` trả `READY hidden` (hoặc `READY collapsed`), `radial-menu-toggle --status` báo ready, `kew` ở trạng thái `Paused`.
 
 ### 8.2 Kiểm tra chức năng bằng tay
 
-| Kiểm tra        | Thao tác                                                                                | Kết quả cần đạt                                                                      |
-| --------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Terminal        | Super + Enter                                                                           | Alacritty mở được                                                                    |
-| Launcher        | Super + Space                                                                           | Rofi có theme và ảnh nền                                                             |
-| Mac Dock        | Super + D                                                                               | Dock GTK trượt lên/xuống, icon ghim và ứng dụng đang chạy                             |
-| Window switcher | Alt + Tab                                                                               | Radial hiện nhanh, chọn được cửa sổ, đóng xong trả input/focus                       |
-| Workspace       | Super + 1…9                                                                             | Chuyển đúng workspace                                                                |
-| Đóng cửa sổ     | Super + W                                                                               | Đóng cửa sổ thử; Super + Shift + W là kill                                           |
-| Focus hướng     | Super + phím hướng **keypad**                                                           | Binding thực tế dùng `KP_Left/KP_Down/KP_Up/KP_Right`                                |
-| Polybar         | Ctrl + B; click chấm; bấm nút `<` hoặc chờ 120 giây; Ctrl + B                   | Chấm đứng yên, mở thanh rồi thu về chấm; phím tắt ẩn hoàn toàn                       |
-| Nội dung bar    | Quan sát user/Wi-Fi/CPU/RAM/SWAP/GPU/audio/pin/ngày giờ; đối chiếu `free -h` | RAM/SWAP là dung lượng đang dùng, cập nhật mỗi 2 giây; không lỗi icon/script, mic/nhạc chỉ hiện khi hoạt động |
-| Dunst           | `notify-send -i dialog-information 'Kiểm tra tiếng Việt' 'Thông báo sau khi khôi phục'` | Thẻ kính mờ, chữ đủ dấu, icon hiển thị đúng                                          |
-| Âm lượng        | Phím tăng/giảm/mute                                                                     | Thiết bị đổi thật; OSD cập nhật tại chỗ và đóng sau 2 giây                           |
-| Độ sáng         | Phím brightness                                                                         | Màn hình thay đổi và OSD đúng phần trăm                                              |
-| Bộ gõ           | Thử Shift trái rồi gõ tiếng Việt                                                        | Hoạt động trong ứng dụng cần dùng                                                    |
-| Clipboard       | Copy đoạn văn rồi Super + V                                                             | Hiện lịch sử và dán lại được                                                         |
-| Screenshot      | Print                                                                                   | Flameshot mở; lưu được vào `~/images/Screenshots`                                    |
-| Nhạc            | Mở Kew và phát bài                                                                      | Polybar hiện tên bài; click/scroll hoạt động                                         |
-| Khóa màn hình   | Super + P rồi chọn khóa                                                                 | Khóa được và mở lại bằng mật khẩu; lưu công việc trước khi thử                       |
-| Thunar          | Open Terminal Here                                                                      | Mở terminal tại thư mục được chọn                                                    |
+| Kiểm tra        | Thao tác                                                                                | Kết quả cần đạt                                                                              |
+| --------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Dynamic Island  | `Super + I`, sau đó rê chuột vào / rút chuột ra                                         | Hiện notch đen `600×42` sát mép trên `y=0`, hover nở mượt `750×148` (hoặc `750×196` khi có `kew`) |
+| Nội dung Island | Quan sát user, workspace + app/file, Wi-Fi, âm lượng (lăn chuột), pin, RAM/Swap         | VS Code hiện tên file, Chrome clones hiện đúng tên (Zalo/YouTube...), lăn chuột đổi âm lượng |
+| Quay màn hình   | `Super + R` → chọn vùng & âm thanh → quay vài giây → `Super + R`                        | Hiện badge đỏ `󰑋 MM:SS`, lưu file `.mp4` hợp lệ trong `~/Videos/` và thông báo Dunst        |
+| Capture webcam  | Click nút `` hoặc `Capture` trên Dynamic Island                                       | Mở `mpv` low-latency `/dev/video0`, bấm `s` chụp ảnh vào `~/Pictures/`; click lại để tắt     |
+| Kew chạy ngầm   | `Super + M` chọn bài → `Super + W` đóng cửa sổ → bấm `󰒮/󰏤/󰒭` trên Island              | Nhạc vẫn phát ngầm khi đóng cửa sổ; `Super + Shift + M` tắt hẳn session `kew`                |
+| Terminal        | `Super + Enter`                                                                         | Alacritty mở được                                                                            |
+| Launcher        | `Super + Space`                                                                         | Rofi có theme và ảnh nền                                                                     |
+| Window switcher | `Alt + Tab`                                                                             | Radial hiện nhanh, chọn được cửa sổ, đóng xong trả input/focus                               |
+| Workspace       | `Super + 1…9`                                                                           | Chuyển đúng workspace                                                                        |
+| Đóng cửa sổ     | `Super + W` (`Super + Shift + W` để kill)                                               | Đóng cửa sổ thử                                                                              |
+| Dunst           | `notify-send -i dialog-information 'Kiểm tra tiếng Việt' 'Thông báo sau khi khôi phục'` | Thẻ kính mờ, chữ đủ dấu, icon hiển thị đúng                                                  |
+| Âm lượng/Độ sáng | Phím tăng/giảm/mute, phím brightness                                                    | Thiết bị đổi thật; OSD cập nhật tại chỗ                                                      |
+| Bộ gõ           | Nhấn Shift trái rồi gõ tiếng Việt                                                       | Hoạt động trong ứng dụng GTK/Qt                                                              |
+| Clipboard       | Copy đoạn văn rồi `Super + V`                                                           | Hiện lịch sử và dán lại được                                                                 |
+| Screenshot      | `Print` / `Super + Print`                                                               | Flameshot mở; lưu được vào `~/images/Screenshots`                                            |
+| Khóa màn hình   | `Super + P` rồi chọn khóa                                                               | Khóa được và mở lại bằng mật khẩu                                                            |
 
 Cấu hình bspwm hiện tạo 9 workspace nhưng sxhkd còn binding Super + 0 cho workspace thứ 10. Không coi Super + 0 là phép kiểm tra thành công bắt buộc; muốn dùng workspace thứ 10 cần chỉnh riêng cả cấu hình workspace và tài liệu.
 

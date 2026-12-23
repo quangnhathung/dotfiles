@@ -52,10 +52,15 @@ def main():
     if arg == '--start':
         print(request(b'P', start=True))
         return 0
+    if arg == '--osd' and len(sys.argv) > 3 and sys.argv[2] in ('volume', 'brightness'):
+        kind = 'm' if 'muted' in sys.argv[4:] else sys.argv[2][0]
+        return int(request(f'O{kind}{sys.argv[3]}'.encode()) != 'OK')
+    if arg == '--timer' and len(sys.argv) > 2:
+        return int(request(f'M{sys.argv[2]}'.encode()) != 'OK')
     if arg == '--check':
         return subprocess.call(['/usr/bin/python', str(Path(__file__).with_name('dynamic-island')), '--check'])
     if arg not in commands:
-        print('Usage: dynamic-island-toggle [--start|--toggle|--show|--hide|--expand|--collapse|--record|--status|--stop|--check]', file=sys.stderr)
+        print('Usage: dynamic-island-toggle [--start|--toggle|--show|--hide|--expand|--collapse|--record|--status|--stop|--check|--osd volume|brightness PCT [muted]|--timer MINUTES]', file=sys.stderr)
         return 2
     out = request(commands[arg])
     if arg == '--status':

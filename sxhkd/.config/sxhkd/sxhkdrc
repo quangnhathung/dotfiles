@@ -11,8 +11,12 @@ super + Return
 alt + ~Tab
     ;~/.local/bin/radial-menu-toggle --sxhkd
 
-# program launcher
+# program launcher: half-wheel (press again to close)
 super + space
+    gapplication action io.dotfiles.WheelLauncher toggle || ~/.local/bin/wheel-launcher
+
+# classic rofi launcher
+super + shift + space
     pgrep -x rofi >/dev/null && killall rofi || rofi -show drun -theme ~/.config/rofi/config.rasi
 
 # macOS-style application dock (disabled)

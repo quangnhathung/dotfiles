@@ -13,21 +13,21 @@ class DynamicIslandTests(unittest.TestCase):
     def test_collapsed_and_expanded_geometry_flush_top_centered(self):
         canvas = MODULE['canvas_geometry']
         rect = MODULE['island_rect']
-        # Fixed transparent canvas: 750x148 (fits dedicated 3rd kew media row) centered on 1920x1080
-        self.assertEqual(canvas(0, 0, 1920), (585, 0, 750, 148))
+        # Fixed transparent canvas: 750x196 (fits the kew media row) centered on 1920x1080
+        self.assertEqual(canvas(0, 0, 1920), (585, 0, 750, 196))
         # Collapsed 600x42 centered inside 750 canvas -> local_x=75 (global x=660), y=0
         self.assertEqual(rect(750, 0.0, 1.0), (75, 0, 600, 42))
-        # Expanded without kew: 750x100
-        self.assertEqual(rect(750, 1.0, 1.0), (0, 0, 750, 100))
-        # Expanded with kew media row: 750x148
-        self.assertEqual(rect(750, 1.0, 1.0, 148), (0, 0, 750, 148))
+        # Expanded without kew: 750x148
+        self.assertEqual(rect(750, 1.0, 1.0), (0, 0, 750, 148))
+        # Expanded with kew media row: 750x196
+        self.assertEqual(rect(750, 1.0, 1.0, 196), (0, 0, 750, 196))
         # Mid-animation smoothly interpolates without snapping
-        self.assertEqual(rect(750, 0.5, 1.0), (37, 0, 675, 71))
+        self.assertEqual(rect(750, 0.5, 1.0), (37, 0, 675, 95))
         # Hidden slides cleanly above top edge
         self.assertEqual(rect(750, 0.0, 0.0), (75, -42, 600, 42))
         # Secondary monitor offset & narrow monitor clamping
-        self.assertEqual(canvas(1920, 100, 700), (1920, 100, 700, 148))
-        self.assertEqual(rect(700, 1.0, 1.0), (0, 0, 700, 100))
+        self.assertEqual(canvas(1920, 100, 700), (1920, 100, 700, 196))
+        self.assertEqual(rect(700, 1.0, 1.0), (0, 0, 700, 148))
 
     def test_spring_step_converges_smoothly(self):
         step = MODULE['spring_step']
@@ -177,6 +177,75 @@ class DynamicIslandTests(unittest.TestCase):
         )
         with mock.patch.object(Path, 'read_text', return_value=sample):
             self.assertEqual(MODULE['probe_memory'](), (50, 25))
+
+    def test_power_events(self):
+        event = MODULE['power_event']
+        self.assertIsNone(event(None, (True, 15)))
+        self.assertIn('Pin yếu', event(None, (False, 15))[1])
+        self.assertIn('Pin yếu', event((False, 21), (False, 20))[1])
+        self.assertIsNone(event((False, 20), (False, 19)))
+        self.assertIn('Pin yếu', event((False, 11), (False, 10))[1])
+        self.assertIn('cắm', event((False, 50), (True, 50))[1])
+        self.assertTrue(event((True, 15), (False, 15))[3])
+        self.assertIsNone(event((None, None), (None, None)))
+
+    def test_timer_and_osd_commands(self):
+        minutes = MODULE['parse_minutes']
+        self.assertEqual([minutes(t) for t in ('25  Pomodoro', ' 7', '0', '600', '601', '1000', 'abc', None)],
+                         [25, 7, 0, 600, None, None, None, None])
+        app = MODULE['DynamicIsland']()
+        app.peek, app.start_timer = mock.Mock(), mock.Mock()
+        self.assertEqual(app.command(b'Ov45'), b'OK\n')
+        app.peek.assert_called_with('󰖀', '45%', 0.45)
+        self.assertEqual(app.command(b'Om45'), b'OK\n')
+        self.assertEqual(app.command(b'M25'), b'OK\n')
+        app.start_timer.assert_called_with(25)
+        for bad in (b'Ox5', b'Ov', b'Ov-1', b'M', b'Mx'):
+            self.assertEqual(app.command(bad), b'ERR\n', bad)
+
+    def test_typed_timer_minutes_beat_matched_row(self):
+        app = MODULE['DynamicIsland']()
+        for choice, expected in (('1|0', 1), ('|0', 25), ('nghỉ|1', 5), ('1000|-1', None), (None, None)):
+            with mock.patch.dict(app._timer_menu_worker.__globals__, rofi_pick=lambda *a, **k: choice), \
+                 mock.patch.object(MODULE['GLib'], 'idle_add') as idle:
+                app._timer_menu_worker()
+            self.assertEqual(idle.call_args.args[1], expected, choice)
+
+    def test_notifications_popup_and_do_not_disturb(self):
+        app = MODULE['DynamicIsland']()
+        app.peek, app._update_notifications = mock.Mock(), mock.Mock()
+        first = app.notify('Chrome', 0, 'Zalo', '<b>chào</b>\nbạn', ['default'])
+        self.assertEqual(app.peek.call_args.args[1], 'Zalo · chào bạn')
+        self.assertEqual(app._popup, (first, True))
+        self.assertEqual(app.notify('Chrome', first, 'Zalo'), first)
+        app.peek.reset_mock()
+        app.dnd = True
+        self.assertNotEqual(app.notify('kew', 0, 'Bài hát'), first)
+        app.peek.assert_not_called()
+        self.assertEqual((app.waiting, app.latest), (1, 'kew: Bài hát'))
+        app.notify('x', 0, 'Khẩn', urgent=True)
+        app.peek.assert_called_once()
+
+    def test_apply_status_runs_every_widget_update(self):
+        app = MODULE['DynamicIsland']()
+        for name in ('wifi vol bat ram swap kew_full'.split()):
+            setattr(app, f'{name}_label', mock.MagicMock())
+        for name in 'ctx rec mic cam kew timer dnd'.split():
+            setattr(app, f'{name}_pill', mock.MagicMock(get_visible=mock.Mock(return_value=False)))
+        for name in 'mic rec cam cam_exp kew_play'.split():
+            setattr(app, f'{name}_btn', mock.MagicMock())
+        app.kew_row, app.user_label = mock.MagicMock(), mock.MagicMock()
+        app._apply_status(False, False, False, False, False, '', False, False, '',
+                          50, False, 40, 0, True, 30, False, '2', 'Code')
+        app.ctx_pill.set_text.assert_called_with('2 · Code')
+
+    def test_probe_worker_failure_does_not_freeze_status(self):
+        app = MODULE['DynamicIsland']()
+        app._probing = True
+        app._probe_all = mock.Mock(side_effect=UnicodeError('bad metadata'))
+        with self.assertRaises(UnicodeError):
+            app._probe_worker(False, False, '')
+        self.assertFalse(app._probing)
 
     def test_dotfiles_wiring(self):
         bspwmrc = (ROOT / 'bspwm/.config/bspwm/bspwmrc').read_text()

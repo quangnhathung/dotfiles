@@ -21,14 +21,6 @@ VAL=$(brightnessctl --device="$DEVICE" get)
 MAX=$(brightnessctl --device="$DEVICE" max)
 PERC=$(( VAL * 100 / MAX ))
 
-# 3. Logic hiển thị Icon Typography
-if [ "$PERC" -lt 30 ]; then
-    ICON="󰃞"  # Độ sáng yếu
-elif [ "$PERC" -lt 70 ]; then
-    ICON="󰃝"  # Độ sáng vừa
-else
-    ICON="󰃠"  # Độ sáng mạnh
-fi
-
-# 4. Gửi thông báo kèm thanh Progress Bar căng viền
-notify-send -a "Brightness" -u low -h string:x-dunst-stack-tag:brightness_notif -h int:value:"$PERC" "$ICON   Độ sáng: ${PERC}%"
+# 3. Hiển thị OSD trên Dynamic Island; dunst chỉ là dự phòng khi island lỗi
+"$(dirname "$0")/dynamic-island-toggle" --osd brightness "$PERC" ||
+    notify-send -a "Brightness" -u low -h string:x-dunst-stack-tag:brightness_notif -h int:value:"$PERC" "Độ sáng: ${PERC}%"
