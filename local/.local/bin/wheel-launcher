@@ -1,0 +1,478 @@
+#!/usr/bin/python
+"""Half-wheel app launcher: type to search, scroll or Up/Down to spin, Enter to launch."""
+import json
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import time
+import unicodedata
+
+TITLE = 'WheelLauncher'
+HISTORY = Path(os.environ.get('XDG_CACHE_HOME', Path.home() / '.cache')) / 'wheel-launcher.json'
+# Sizes in px for a 580x400 wheel; scaled so search box + wheel are 2/5 of the screen high.
+STEP = math.radians(30)          # three steps each way make a true half circle
+RADIUS = 180
+ICON_RADII = (34, 25, 21, 17)    # selected, then outward
+
+
+def fold(text):
+    """Lower-case and drop Vietnamese accents so 'tep' finds 'Tệp'."""
+    text = unicodedata.normalize('NFD', text.casefold().replace('đ', 'd'))
+    return ''.join(c for c in text if not unicodedata.combining(c))
+
+
+def match_rank(name, query):
+    """0 prefix, 1 word start, 2 substring, 3 letters in order, None no match."""
+    name, query = fold(name), fold(query.strip())
+    if name.startswith(query):
+        return 0
+    if any(word.startswith(query) for word in name.split()):
+        return 1
+    if query in name:
+        return 2
+    letters = iter(name)
+    return 3 if all(c in letters for c in query.replace(' ', '')) else None
+
+
+def filter_apps(names, query, counts):
+    """Return indexes of matching names, best match then most used then A-Z."""
+    ranked = []
+    for index, name in enumerate(names):
+        rank = match_rank(name, query)
+        if rank is not None:
+            ranked.append((rank, -counts.get(name, 0), fold(name), index))
+    return [row[-1] for row in sorted(ranked)]
+
+
+def slot(index, pos, count, wrap):
+    """Signed distance of an item from the selected spot on the wheel."""
+    d = index - pos
+    return (d + count / 2) % count - count / 2 if wrap else d
+
+
+def load_counts():
+    try:
+        return dict(json.loads(HISTORY.read_text()))
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def main():
+    # GPU rendering doubles the resident memory and a 768x360 drawing does not need it.
+    forced = {k: v for k, v in (('GSK_RENDERER', 'cairo'), ('GDK_DISABLE', 'gl,vulkan')) if k not in os.environ}
+    os.environ.update(forced)
+    import cairo
+    import gi
+    gi.require_version('Gtk', '4.0')
+    gi.require_version('Gdk', '4.0')
+    gi.require_version('GdkPixbuf', '2.0')
+    gi.require_version('PangoCairo', '1.0')
+    from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo
+
+    css = b"""
+    window, window.background { background: transparent; }
+    entry.wheel-search {
+        background: transparent; color: #F4F4F5; caret-color: #B4BEFE; outline: none;
+        border: 0; border-bottom: 2px solid #CDD6F4; border-radius: 0; font-size: 22px; padding: 4px 0;
+        box-shadow: 0 2px 3px rgba(0, 0, 0, 0.75);
+        text-shadow: 0 0 3px black, 0 0 6px black;
+    }
+    entry.wheel-search > text > placeholder { color: #F4F4F5; opacity: 1; }
+    entry.wheel-search image { color: #CDD6F4; -gtk-icon-size: 20px; margin-right: 10px; -gtk-icon-shadow: 0 0 4px black; }
+    """
+
+    class Wheel(Gtk.ApplicationWindow):
+        """Fullscreen but invisible window: only the wheel and search box are painted."""
+
+        def __init__(self, app):
+            super().__init__(application=app, title=TITLE)
+            self.set_decorated(False)
+            self.k, self.tick_id = 0, None
+            self.theme = Gtk.IconTheme.get_for_display(self.get_display())
+            self.icons = {}
+            self.target, self.pos, self.hits = 0, 0.0, []
+            self.pointer, self.hover, self.glow = None, None, 0.0
+            self.shown = []
+            self.last_us = 0
+            self.snap_id = None
+            self.was_active = False
+            self.reveal, self.reveal_target = 0.0, 0.0  # 0 off-screen, 1 fully in
+            self.close_id = None
+            self.screen_w, self.top = 0, 0
+            self.lost_focus_at = 0.0
+
+            provider = Gtk.CssProvider()
+            provider.load_from_data(css)
+            Gtk.StyleContext.add_provider_for_display(
+                self.get_display(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+            self.area = Gtk.DrawingArea()
+            self.area.set_draw_func(self.draw)
+            self.entry = Gtk.Entry(placeholder_text='Search')
+            self.entry.add_css_class('wheel-search')
+            self.entry.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY, 'system-search-symbolic')
+            backdrop = Gtk.DrawingArea()  # invisible; only tells us the screen size
+            self.stage = Gtk.Fixed()      # lets the search box and wheel slide past the edge
+            self.stage.put(self.area, 0, 0)
+            self.stage.put(self.entry, 0, 0)
+            backdrop.connect('resize', self.layout)  # follows whichever monitor it opens on
+            overlay = Gtk.Overlay(child=backdrop)
+            overlay.add_overlay(self.stage)
+            self.set_child(overlay)
+            monitor = self.get_display().get_monitors().get_item(0).get_geometry()
+            self.layout(backdrop, monitor.width, monitor.height)
+
+            self.load_apps()
+            self.app_monitor = Gio.AppInfoMonitor.get()
+            self.app_monitor.connect('changed', lambda *_: self.load_apps())
+            self.entry.connect('changed', self.on_search)
+            self.entry.connect('activate', lambda *_: self.launch(self.selected()))
+
+            keys = Gtk.EventControllerKey()
+            keys.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+            keys.connect('key-pressed', self.on_key)
+            self.add_controller(keys)
+            scroll = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL)
+            scroll.connect('scroll', self.on_scroll)
+            self.add_controller(scroll)
+            motion = Gtk.EventControllerMotion()
+            motion.connect('motion', self.on_motion)
+            motion.connect('leave', lambda *_: self.on_motion(None, -1, -1))
+            self.area.add_controller(motion)
+            for widget in (self.area, self.stage):
+                click = Gtk.GestureClick(button=0)
+                click.connect('pressed', self.on_click)
+                widget.add_controller(click)
+            # Switching window or workspace closes the launcher.
+            self.connect('notify::is-active', self.on_active)
+            self.connect('close-request', lambda *_: self.dismiss() or True)
+
+        def layout(self, _widget, width, height):
+            search_h = 52
+            k = max(0.2, (height * 2 // 5 - search_h) / 400)  # floor: tiny sizes while mapping
+            if k != self.k:
+                self.k = k
+                self.icons = {}
+            top = max(0, (height - height * 2 // 5) // 2)
+            self.screen_w, self.top = width, top
+            self.entry.set_size_request(int(300 * k), -1)
+            self.area.set_size_request(int(580 * k), int(400 * k))
+            self.place()
+
+        def place(self):
+            """Position both widgets for the current slide progress."""
+            # One curve: eases out while opening and, run backwards, eases in while closing.
+            off = (1 - self.reveal) ** 3 * 440 * self.k
+            self.stage.move(self.area, self.screen_w - int(580 * self.k) + off, self.top + 52)
+            self.stage.move(self.entry, self.screen_w - int(300 * self.k) - 12 + off, self.top)
+            for widget in (self.area, self.entry):
+                widget.set_opacity(min(1.0, self.reveal * 1.6))
+
+        def is_open(self):
+            return self.get_visible() and self.reveal_target == 1.0
+
+        def load_apps(self):
+            self.apps = [a for a in Gio.AppInfo.get_all() if a.should_show()]
+            self.names = [a.get_display_name() for a in self.apps]
+            self.counts = load_counts()
+            self.shown = filter_apps(self.names, self.entry.get_text(), self.counts)
+            # Decode icons while idle so the first scroll does not stutter.
+            pending = list(self.apps)
+            GLib.idle_add(lambda: bool(pending) and (self.icon(pending.pop()), True)[1])
+
+        def open(self):
+            self.finish_close()  # reopening mid-slide starts over, which also refocuses
+            self.reveal, self.reveal_target = 0.0, 1.0
+            self.place()
+            self.entry.set_text('')
+            self.shown = filter_apps(self.names, '', self.counts)
+            self.target, self.pos, self.last_us = 0, -1.0, 0  # pos off-target: spin in
+            self.was_active = False
+            self.pointer, self.hover = None, None
+            self.present()
+            self.entry.grab_focus()
+            self.animate()
+
+        def dismiss(self):
+            if not self.is_open():
+                return
+            self.reveal_target = 0.0
+            self.animate()
+            # A workspace switch unmaps the window and stops the frame clock mid-slide.
+            self.close_id = GLib.timeout_add(250, self.finish_close)
+
+        def finish_close(self):
+            if self.close_id:
+                GLib.source_remove(self.close_id)
+                self.close_id = None
+            self.set_visible(False)
+            return False
+
+        def on_active(self, *_):
+            if self.is_active():
+                self.was_active = True
+            elif self.was_active and self.is_open():
+                self.lost_focus_at = time.monotonic()
+                self.dismiss()
+
+        def wraps(self):
+            # Search results must not wrap: the worst match would sit right above the best.
+            return len(self.shown) >= 7 and not self.entry.get_text()
+
+        def selected(self):
+            return self.apps[self.shown[round(self.target) % len(self.shown)]] if self.shown else None
+
+        def move(self, target):
+            if self.shown:
+                self.target = target if self.wraps() else max(0, min(len(self.shown) - 1, target))
+                self.animate()
+
+        def on_scroll(self, controller, _dx, dy):
+            # Touchpads report pixels, wheels report notches.
+            self.move(self.target + (dy / 45 if controller.get_unit() == Gdk.ScrollUnit.SURFACE else dy))
+            if self.snap_id:
+                GLib.source_remove(self.snap_id)
+            self.snap_id = GLib.timeout_add(120, self.snap)
+            return True
+
+        def snap(self):
+            self.snap_id = None
+            self.move(round(self.target))
+            return False
+
+        def on_search(self, entry):
+            self.shown = filter_apps(self.names, entry.get_text(), self.counts)
+            self.target, self.pos = 0, -0.6
+            self.area.queue_draw()
+            self.animate()
+
+        def on_key(self, _c, key, _code, _state):
+            if key == Gdk.KEY_Escape:
+                self.dismiss()
+            elif key in (Gdk.KEY_Down, Gdk.KEY_Tab):
+                self.move(round(self.target) + 1)
+            elif key in (Gdk.KEY_Up, Gdk.KEY_ISO_Left_Tab):
+                self.move(round(self.target) - 1)
+            else:
+                return False
+            return True
+
+        def hit(self, x, y):
+            """Return the app whose icon or name is at (x, y) in the wheel area."""
+            for left, top, right, bottom, app in self.hits:
+                if left <= x <= right and top <= y <= bottom:
+                    return app
+            return None
+
+        def on_motion(self, _controller, x, y):
+            self.pointer = (x, y)
+            self.update_hover()
+
+        def update_hover(self):
+            app = self.hit(*self.pointer) if self.pointer else None
+            if app is not self.hover:
+                self.hover, self.glow = app, 0.0
+                self.area.set_cursor_from_name('pointer' if app else None)
+                self.area.queue_draw()
+                self.animate()
+
+        def on_click(self, gesture, _n, x, y):
+            # The stage also hears clicks on its children; only its empty space closes.
+            if gesture.get_widget() is self.stage and self.stage.pick(x, y, Gtk.PickFlags.DEFAULT) is not self.stage:
+                return
+            if gesture.get_current_button() == 1 and gesture.get_widget() is self.area:
+                app = self.hit(x, y)
+                if app:
+                    self.launch(app)
+                    return
+            self.dismiss()
+
+        def launch(self, app):
+            if app is None:
+                return
+            try:
+                if app.get_boolean('Terminal'):
+                    command = re.sub(r'%[a-zA-Z]', '', app.get_commandline())
+                    subprocess.Popen(['alacritty', '-e', 'sh', '-c', command], start_new_session=True)
+                else:
+                    app.launch([], None)
+            except (OSError, GLib.Error) as exc:
+                subprocess.Popen(['notify-send', 'Không mở được ứng dụng', str(exc)])
+            else:
+                name = app.get_display_name()
+                self.counts[name] = self.counts.get(name, 0) + 1
+                try:
+                    HISTORY.parent.mkdir(parents=True, exist_ok=True)
+                    HISTORY.write_text(json.dumps(self.counts, ensure_ascii=False))
+                except OSError:
+                    pass
+            self.dismiss()
+
+        def animate(self):
+            """Run the frame clock only while the wheel is moving."""
+            if self.tick_id is None:
+                self.last_us = 0
+                self.tick_id = self.add_tick_callback(self.tick)
+
+        def tick(self, _widget, clock):
+            now = clock.get_frame_time()
+            dt = min(1 / 30, (now - self.last_us) / 1e6) if self.last_us else 1 / 60
+            self.last_us = now
+            sliding = self.reveal != self.reveal_target
+            if sliding:
+                step = dt / (0.22 if self.reveal_target else 0.16)
+                self.reveal = (min(1.0, self.reveal + step) if self.reveal_target else
+                               max(0.0, self.reveal - step))
+                self.place()
+                if self.reveal == 0.0:
+                    self.tick_id = None
+                    self.finish_close()
+                    return GLib.SOURCE_REMOVE
+            if self.pos != self.target:
+                self.pos += (self.target - self.pos) * (1 - math.exp(-dt * 16))
+                if abs(self.target - self.pos) < 0.002:
+                    self.pos = float(self.target)
+                self.area.queue_draw()
+                self.update_hover()  # another item may have rolled under the pointer
+            if self.hover and self.glow < 1:
+                self.glow = min(1.0, self.glow + dt * 9)
+                self.area.queue_draw()
+            elif self.pos == self.target and self.reveal == self.reveal_target:
+                self.tick_id = None
+                return GLib.SOURCE_REMOVE
+            return GLib.SOURCE_CONTINUE
+
+        def icon(self, app):
+            """Icon pre-rendered to a cairo surface at the largest size it is drawn."""
+            key = app.get_id()
+            if key not in self.icons:
+                size = int(ICON_RADII[0] * self.k * 2)
+                surface = None
+                for gicon in (app.get_icon(), Gio.ThemedIcon.new('application-x-executable')):
+                    if gicon is None:
+                        continue
+                    found = self.theme.lookup_by_gicon(gicon, size, 1, Gtk.TextDirection.NONE, 0)
+                    path = found.get_file().get_path() if found and found.get_file() else None
+                    try:
+                        pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, size, size, True) if path else None
+                    except GLib.Error:
+                        pixbuf = None
+                    if pixbuf:
+                        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, pixbuf.get_width(), pixbuf.get_height())
+                        cr = cairo.Context(surface)
+                        Gdk.cairo_set_source_pixbuf(cr, pixbuf, 0, 0)
+                        cr.paint()
+                        break
+                self.icons[key] = surface
+            return self.icons[key]
+
+        def text(self, cr, value, x, y, size, alpha, width):
+            layout = PangoCairo.create_layout(cr)
+            layout.set_font_description(Pango.FontDescription(f'Noto Sans Semi-Bold {size:.1f}'))
+            layout.set_text(value, -1)
+            layout.set_width(int(width * Pango.SCALE))
+            layout.set_ellipsize(Pango.EllipsizeMode.END)
+            # Dark outline keeps the label readable with no panel behind it.
+            cr.move_to(x, y - layout.get_pixel_size()[1] / 2)
+            PangoCairo.layout_path(cr, layout)
+            cr.set_source_rgba(0.04, 0.04, 0.07, 0.85 * alpha)
+            cr.set_line_width(3.5)
+            cr.set_line_join(cairo.LINE_JOIN_ROUND)
+            cr.stroke()
+            cr.set_source_rgba(0.97, 0.97, 0.98, alpha)
+            cr.move_to(x, y - layout.get_pixel_size()[1] / 2)
+            PangoCairo.show_layout(cr, layout)
+
+        def draw(self, _area, cr, width, height):
+            self.hits = []
+            k = self.k
+            # arc ends touch the screen edge; names get whatever room is left
+            sel_x = width - (RADIUS * (1 - math.cos(3 * STEP)) + ICON_RADII[3] + 6) * k
+            if not self.shown:
+                self.text(cr, 'Không tìm thấy', sel_x, height / 2, 13 * k, 0.85, 260 * k)
+                return
+            cx, cy, count = sel_x + RADIUS * k, height / 2, len(self.shown)
+            for index, app_index in enumerate(self.shown):
+                d = slot(index, self.pos, count, self.wraps())
+                far = abs(d)
+                if far > 3.5:
+                    continue
+                low = min(int(far), 2)
+                r = (ICON_RADII[low] + (ICON_RADII[low + 1] - ICON_RADII[low]) * min(1.0, far - low)) * k
+                alpha = max(0.0, 1 - (far / 3.5) ** 1.5)  # fades toward the arc ends
+                x = cx - RADIUS * k * math.cos(d * STEP)
+                y = cy + RADIUS * k * math.sin(d * STEP)
+                chosen = max(0.0, 1.0 - far)
+                app = self.apps[app_index]
+                lift = self.glow if app is self.hover else 0.0
+                r *= 1 + 0.16 * lift
+                cr.new_sub_path()  # else a line joins the previous label to this circle
+                cr.arc(x, y, r, 0, 2 * math.pi)
+                alpha += (1 - alpha) * lift  # a hovered item comes fully into view
+                light = min(1.0, chosen + lift)
+                cr.set_source_rgba(0.12 + 0.1 * light, 0.12 + 0.11 * light, 0.18 + 0.2 * light, 0.96 * alpha)
+                cr.fill_preserve()
+                cr.set_source_rgba(0.71 + 0.25 * lift, 0.75 + 0.2 * lift, 1.0, alpha * (0.45 + 0.55 * light))
+                cr.set_line_width(1.5 + chosen + 1.5 * lift)
+                cr.stroke()
+                surface = self.icon(app)
+                if surface:
+                    size = r * 1.25
+                    scale = size / max(surface.get_width(), surface.get_height())
+                    cr.save()
+                    cr.translate(x - size / 2, y - size / 2)
+                    cr.scale(scale, scale)
+                    cr.set_source_surface(surface, 0, 0)
+                    cr.paint_with_alpha(alpha)
+                    cr.restore()
+                label_x = x + r + 10 * k
+                room = width - label_x - 6
+                if room >= 36 * k:  # less than that would be only an ellipsis
+                    self.text(cr, self.names[app_index], label_x, y, (11 + 4 * chosen + 1.5 * lift) * k, alpha, room)
+                if alpha > 0.1:
+                    self.hits.append((x - r, y - r, width, y + r, app))
+
+    daemon = '--daemon' in sys.argv
+    GLib.set_prgname('wheel-launcher')
+    app = Gtk.Application(application_id='io.dotfiles.WheelLauncher')
+    app.register(None)
+    if app.get_is_remote():
+        if daemon:  # already running
+            return 0
+    else:
+        app.hold()  # stay resident so the hotkey opens instantly
+    wheel = None
+
+    def toggle(*_):
+        if wheel.is_open():
+            wheel.dismiss()
+        # sxhkd grabbing the hotkey blurs the window, which hides it just before the
+        # toggle arrives; that press meant "close", so do not reopen.
+        elif time.monotonic() - wheel.lost_focus_at > 0.4:
+            wheel.open()
+
+    def activate(_app):
+        nonlocal wheel, daemon
+        if wheel is None:
+            Gtk.Settings.get_default().set_property('gtk-icon-theme-name', 'Papirus')
+            wheel = Wheel(app)
+            wheel.realize()  # renderer is chosen now; launched apps must not inherit the override
+            for key in forced:
+                os.environ.pop(key, None)
+        if daemon:  # first activation of the daemon only preloads
+            daemon = False
+        else:
+            toggle()
+
+    action = Gio.SimpleAction.new('toggle', None)
+    action.connect('activate', lambda *_: activate(app))
+    app.add_action(action)
+    app.connect('activate', activate)
+    return app.run(None)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

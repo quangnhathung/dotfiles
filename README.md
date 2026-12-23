@@ -60,6 +60,7 @@ Các thành phần chính:
 - **Quay màn hình đa chế độ (`Super + R`)** -- Menu Rofi chọn vùng (toàn màn hình / kéo chuột khoanh vùng tự do / chọn cửa sổ) + chọn âm thanh (không tiếng / hệ thống / mic / cả hai), xuất MP4 H.264/AAC vào `~/Videos/`.
 - **Capture webcam nhanh** -- Bật/tắt `mpv` low-latency `/dev/video0` ngay trên Dynamic Island (theo dõi riêng PID, chụp ảnh phím `s` vào `~/Pictures/`).
 - **Kew chạy ngầm qua `tmux` (`Super + M`)** -- Tự khởi động ngầm ở trạng thái tạm dừng khi vào máy; bấm `Super + M` mở cửa sổ nổi chọn bài, đóng cửa sổ nhạc vẫn chạy ngầm; điều khiển trực tiếp từ hàng 3 Dynamic Island.
+- **Half-wheel Launcher (`Super + Space`)** -- Nửa bánh xe ứng dụng ở cạnh phải: gõ để tìm (không cần dấu), cuộn hoặc `↑/↓` để xoay, `Enter`/click để mở, `Esc` để đóng. Rofi cũ chuyển sang `Super + Shift + Space`.
 - **Radial Window Switcher (`Alt + Tab`)** -- Chuyển nhanh cửa sổ mọi workspace bằng menu vòng tròn GTK4/X11.
 - **Catppuccin Mocha xuyên suốt** -- Đồng bộ từ terminal, bspwm, tmux, rofi đến dunst.
 - **Keyboard-driven** -- Toàn bộ thao tác cửa sổ, âm lượng/độ sáng, clipboard (`Super + V`), powermenu (`Super + P`) đều bằng phím tắt.
