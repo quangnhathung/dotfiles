@@ -41,15 +41,29 @@ Các thành phần chính:
 
 ## Ảnh Chụp
 
-> TODO: Thêm ảnh chụp desktop, rofi, polybar, terminal.
+### Desktop
 
-```
-[Desktop]   -> images/desktop.png
-[Rofi]      -> images/rofi.png
-[Polybar]   -> images/polybar.png
-[Terminal]  -> images/terminal.png
-[Powermenu] -> images/powermenu.png
-```
+<img src="docs/images/desktop.jpg" width="100%" alt="Desktop với Dynamic Island"/>
+
+| Half-wheel Launcher (`Super + Space`) | Radial Window Switcher (`Alt + Tab`) |
+| --- | --- |
+| <img src="docs/images/launcher.jpg" width="100%" alt="Half-wheel Launcher"/> | <img src="docs/images/radial.jpg" width="100%" alt="Radial Window Switcher"/> |
+
+| Dynamic Island mở rộng | Terminal (Alacritty + Fastfetch) |
+| --- | --- |
+| <img src="docs/images/island-expanded.jpg" width="100%" alt="Dynamic Island mở rộng"/> | <img src="docs/images/terminal.jpg" width="100%" alt="Alacritty và Fastfetch"/> |
+
+### Trạng thái trên Dynamic Island
+
+| Âm lượng / độ sáng | Hẹn giờ | Thông báo |
+| --- | --- | --- |
+| <img src="docs/images/island-osd.jpg" width="100%" alt="OSD âm lượng"/> | <img src="docs/images/island-timer.jpg" width="100%" alt="Đếm ngược hẹn giờ"/> | <img src="docs/images/island-notify.jpg" width="100%" alt="Thông báo trên island"/> |
+
+### Menu Rofi
+
+| Launcher (`Super + Shift + Space`) | Quay màn hình | Hẹn giờ |
+| --- | --- | --- |
+| <img src="docs/images/rofi.jpg" width="100%" alt="Rofi drun"/> | <img src="docs/images/menu-record.jpg" width="100%" alt="Menu quay màn hình"/> | <img src="docs/images/menu-timer.jpg" width="100%" alt="Menu hẹn giờ"/> |
 
 ---
 
@@ -559,7 +573,7 @@ Polybar chạy nhưng chưa hiện là bình thường: nhấn **Ctrl + B** đ�
 - [ ] Package Nix / Home Manager
 - [ ] Theme switcher (Catppuccin flavors)
 - [ ] Tài liệu bằng tiếng Anh
-- [ ] Screenshots và GIF demo
+- [ ] GIF demo
 - [ ] Cấu hình GTK, Icon, Cursor
 - [ ] Cấu hình Zsh và oh-my-zsh
 - [ ] Cấu hình Neovim / IDE
