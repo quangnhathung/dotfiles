@@ -1003,6 +1003,8 @@ class DynamicIsland:
         self.notif_label = Gtk.Label(label='', xalign=0.0)
         self.notif_label.add_css_class('date-label')
         self.notif_label.set_hexpand(True)
+        # Ellipsize by pixels: hidden rows still set the island's minimum width, and CJK is double-width.
+        self.notif_label.set_ellipsize(Pango.EllipsizeMode.END)
         self.timer_btn = self._btn('󰔛  Timer', self.on_timer_button)
         for w in (self.dnd_btn, self.notif_label, self.timer_btn):
             self.tools_row.append(w)
@@ -1019,6 +1021,7 @@ class DynamicIsland:
         self.kew_full_label.add_css_class('kew-title')
         self.kew_full_label.set_halign(Gtk.Align.START)
         self.kew_full_label.set_hexpand(True)
+        self.kew_full_label.set_ellipsize(Pango.EllipsizeMode.END)
         self.kew_full_label.set_cursor_from_name('pointer')
         kew_open = Gtk.GestureClick()
         kew_open.connect('pressed', lambda *_: subprocess.Popen(
@@ -1170,6 +1173,7 @@ class DynamicIsland:
         chip.add_css_class('tray-chip')
         name = self._btn(truncate_text(label, 12), lambda: None)
         name.add_css_class('tray-btn')
+        name.get_child().set_ellipsize(Pango.EllipsizeMode.END)  # five chips must fit the collapsed width
         name.set_tooltip_text(truncate_text(value, 300))
         name.set_cursor_from_name('grab')
         source = Gtk.DragSource(actions=Gdk.DragAction.COPY)  # never moves the original
