@@ -10,22 +10,10 @@ esac
 
 # 2. Lấy trạng thái
 MUTED=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | grep -c MUTED)
-VOL=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{print int($2 * 100)}')
+VOL=$(wpctl get-volume @DEFAULT_AUDIO_SINK@ | awk '{print int($2 * 100 + 0.5)}')
 
-# 3. Logic hiển thị giao diện Typography
-if [ "$MUTED" -eq 1 ]; then
-    # Icon Mute Nerd Font
-    notify-send -a "Volume" -u low -h string:x-dunst-stack-tag:volume_notif -h int:value:0 "󰝟   Đã tắt tiếng"
-else
-    # Gán Icon theo mức âm lượng
-    if [ "$VOL" -lt 30 ]; then
-        ICON="󰕿"  # Loa nhỏ
-    elif [ "$VOL" -lt 70 ]; then
-        ICON="󰖀"  # Loa vừa
-    else
-        ICON="󰕾"  # Loa to
-    fi
-
-    # Gửi thông báo không dùng ảnh, chỉ dùng text và bar
-    notify-send -a "Volume" -u low -h string:x-dunst-stack-tag:volume_notif -h int:value:"$VOL" "$ICON   Âm lượng: ${VOL}%"
-fi
+# 3. Hiển thị OSD trên Dynamic Island; dunst chỉ là dự phòng khi island lỗi
+ISLAND="$(dirname "$0")/dynamic-island-toggle"
+[ "$MUTED" -eq 1 ] && FLAG=muted || FLAG=
+"$ISLAND" --osd volume "$VOL" $FLAG ||
+    notify-send -a "Volume" -u low -h string:x-dunst-stack-tag:volume_notif -h int:value:"$VOL" "Âm lượng: ${VOL}% $FLAG"

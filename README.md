@@ -55,7 +55,8 @@ Các thành phần chính:
 
 ## Tính Năng Nổi Bật
 
-- **Dynamic Island GTK4/X11 (`Super + I`)** -- Notch đen tuyền (`#0B0B10`) ép sát mép trên (`y = 0`), thu gọn `600×42`, hover nở mượt bằng lò xo VSync lên `750×100` (hoặc `750×148` khi có `kew`). Hiển thị user, ngữ cảnh workspace + file VS Code / Chrome clones (Zalo, YouTube...), Wi-Fi, âm lượng (lăn chuột), pin, RAM/Swap, và badge chỉ hiện khi hoạt động (`Rec`, `Mic`, `Cam`, `Kew`).
+- **Dynamic Island GTK4/X11 (`Super + I`)** -- Notch đen tuyền (`#0B0B10`) ép sát mép trên (`y = 0`), thu gọn `600×42`, hover nở mượt bằng lò xo VSync lên `750×148` (hoặc `750×196` khi có `kew`). Hiển thị user, ngữ cảnh workspace + file VS Code / Chrome clones (Zalo, YouTube...), Wi-Fi, âm lượng (lăn chuột), pin, RAM/Swap, và badge chỉ hiện khi hoạt động (`Rec`, `Mic`, `Cam`, `Kew`).
+- **OSD, cảnh báo & hẹn giờ** -- Phím âm lượng/độ sáng hiện thanh mức trên island 1,5 giây (dunst chỉ là dự phòng); tự bung khi cắm/rút sạc và pin còn 20% / 10%; thông báo của mọi ứng dụng hiện ngay trên island (island thay dunst làm notification server, bấm để mở), kèm nút không làm phiền; hẹn giờ / Pomodoro (`dynamic-island-toggle --timer 25`, `--timer 0` để huỷ).
 - **Quay màn hình đa chế độ (`Super + R`)** -- Menu Rofi chọn vùng (toàn màn hình / kéo chuột khoanh vùng tự do / chọn cửa sổ) + chọn âm thanh (không tiếng / hệ thống / mic / cả hai), xuất MP4 H.264/AAC vào `~/Videos/`.
 - **Capture webcam nhanh** -- Bật/tắt `mpv` low-latency `/dev/video0` ngay trên Dynamic Island (theo dõi riêng PID, chụp ảnh phím `s` vào `~/Pictures/`).
 - **Kew chạy ngầm qua `tmux` (`Super + M`)** -- Tự khởi động ngầm ở trạng thái tạm dừng khi vào máy; bấm `Super + M` mở cửa sổ nổi chọn bài, đóng cửa sổ nhạc vẫn chạy ngầm; điều khiển trực tiếp từ hàng 3 Dynamic Island.

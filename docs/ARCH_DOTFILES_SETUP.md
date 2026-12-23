@@ -423,7 +423,7 @@ fc-match 'Symbols Nerd Font'
 
 `fc-match` cần trả đúng họ font thay vì font fallback khác. Hai lệnh `--check` phải báo `OK` cho GTK4/Cairo/X11; dùng `/usr/bin/python` (Python hệ thống, không phải pyenv/venv).
 
-- **Dynamic Island:** daemon tự khởi động nền cùng `bspwmrc` (mặc định ẩn; đổi `--start` thành `--show` trong `bspwmrc` nếu muốn hiện ngay khi đăng nhập). Bấm **`Super + I`** để ẩn/hiện (`600×42` ép sát mép trên `y = 0`), **rê chuột** vào để mở rộng mượt `750×100` (hoặc `750×148` khi có `kew` đang chạy).
+- **Dynamic Island:** daemon tự khởi động nền cùng `bspwmrc` (mặc định ẩn; đổi `--start` thành `--show` trong `bspwmrc` nếu muốn hiện ngay khi đăng nhập). Bấm **`Super + I`** để ẩn/hiện (`600×42` ép sát mép trên `y = 0`), **rê chuột** vào để mở rộng mượt `750×148` (hoặc `750×196` khi có `kew` đang chạy).
 - **Quay màn hình:** bấm **`Super + R`** hoặc nút `Record` trên Dynamic Island để chọn vùng (toàn màn hình / kéo vùng tự do / chọn cửa sổ) và âm thanh (không tiếng / hệ thống / mic / cả hai); bấm lại `Super + R` để dừng và lưu vào `~/Videos/`.
 - **Kew chạy ngầm:** `bspwmrc` tự gọi `kew-ui --start-paused` để nạp sẵn thư viện `~/Musics` đã trộn ngẫu nhiên ở trạng thái `Paused` trong `tmux` session `kew`. Bấm **`Super + M`** (hoặc click tên bài trên Dynamic Island) để mở cửa sổ nổi chọn bài; đóng cửa sổ (`Super + W`) nhạc vẫn chạy ngầm; **`Super + Shift + M`** tắt hẳn `kew`.
 - **Polybar & Mac Dock:** hiện được giữ nguyên code cấu hình nhưng **đã tắt mặc định** (comment trong `bspwmrc` và `sxhkdrc`). Nếu muốn bật lại, bỏ comment các dòng tương ứng và cài thêm `polybar`.
@@ -537,7 +537,7 @@ Kết quả mong đợi: X11 có `DISPLAY`, `bspwm` liệt kê **I đến IX**, 
 
 | Kiểm tra        | Thao tác                                                                                | Kết quả cần đạt                                                                              |
 | --------------- | --------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Dynamic Island  | `Super + I`, sau đó rê chuột vào / rút chuột ra                                         | Hiện notch đen `600×42` sát mép trên `y=0`, hover nở mượt `750×100` (hoặc `750×148` khi có `kew`) |
+| Dynamic Island  | `Super + I`, sau đó rê chuột vào / rút chuột ra                                         | Hiện notch đen `600×42` sát mép trên `y=0`, hover nở mượt `750×148` (hoặc `750×196` khi có `kew`) |
 | Nội dung Island | Quan sát user, workspace + app/file, Wi-Fi, âm lượng (lăn chuột), pin, RAM/Swap         | VS Code hiện tên file, Chrome clones hiện đúng tên (Zalo/YouTube...), lăn chuột đổi âm lượng |
 | Quay màn hình   | `Super + R` → chọn vùng & âm thanh → quay vài giây → `Super + R`                        | Hiện badge đỏ `󰑋 MM:SS`, lưu file `.mp4` hợp lệ trong `~/Videos/` và thông báo Dunst        |
 | Capture webcam  | Click nút `` hoặc `Capture` trên Dynamic Island                                       | Mở `mpv` low-latency `/dev/video0`, bấm `s` chụp ảnh vào `~/Pictures/`; click lại để tắt     |

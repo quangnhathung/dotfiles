@@ -36,7 +36,8 @@ xsetroot -cursor_name left_ptr &
 ~/.local/bin/wallpaper.sh &
 picom --config ~/.config/picom/picom.conf &
 # ~/.config/polybar/launch.sh &
-pgrep -x dunst > /dev/null || dunst &
+# Dunst đang tắt. Bật lại: bỏ # dòng dưới và chạy `systemctl --user unmask dunst.service`.
+# pgrep -x dunst > /dev/null || dunst &
 ~/flameshot-13.3.AppImage &
 greenclip daemon &
 pgrep -x fcitx5 > /dev/null || fcitx5 -d &
