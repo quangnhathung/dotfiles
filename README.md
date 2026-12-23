@@ -295,13 +295,15 @@ nền. Lỗi khởi động nền nằm trong `$XDG_RUNTIME_DIR/radial-menu-daem
 | Phím                                             | Chức năng                           |
 | ------------------------------------------------ | ----------------------------------- |
 | `Super + Enter`                                  | Mở terminal (Alacritty)                                 |
-| `Super + Space`                                  | Rofi app launcher                                       |
+| `Super + Space`                                  | Mở/đóng half-wheel launcher                             |
+| `Super + Shift + Space`                          | Mở/đóng Rofi app launcher                               |
+| `Super + P`                                      | Power menu                                              |
+| `Super + V`                                      | Lịch sử clipboard (Greenclip)                           |
 | `Super + I`                                      | Ẩn/hiện Dynamic Island (hover để mở rộng)               |
 | `Super + R`                                      | Quay màn hình (menu Rofi chọn vùng & âm thanh / dừng)   |
 | `Super + M`                                      | Mở/đóng cửa sổ nổi `kew` (nhạc vẫn chạy ngầm trong tmux)|
 | `Super + Shift + M`                              | Tắt hẳn `kew` chạy ngầm                                 |
 | `Alt + Tab`                                      | Radial window switcher                                  |
-| `Super + G`                                      | Chuyển đổi cửa sổ (Rofi)            |
 | `Super + w`                                      | Đóng cửa sổ                         |
 | `Super + Shift + w`                              | Kill cửa sổ                         |
 | `Super + f`                                      | Fullscreen                          |
@@ -319,9 +321,7 @@ nền. Lỗi khởi động nền nằm trong `$XDG_RUNTIME_DIR/radial-menu-daem
 | Phím                  | Chức năng                                                |
 | --------------------- | -------------------------------------------------------- |
 | `Super + 1-9`         | Chuyển đến workspace 1-9                                 |
-| `Super + 0`           | Binding cho workspace 10; hiện bspwm chỉ tạo 9 workspace |
 | `Super + Shift + 1-9` | Gửi cửa sổ đến workspace 1-9                             |
-| `Super + Shift + 0`   | Chỉ hoạt động sau khi bổ sung workspace 10               |
 | `Super + [/]`         | Workspace trước/sau                                      |
 | `Super + Tab`         | Workspace gần nhất                                       |
 
@@ -351,6 +351,8 @@ nền. Lỗi khởi động nền nằm trong `$XDG_RUNTIME_DIR/radial-menu-daem
 | `XF86AudioMicMute`      | Tắt mic                   |
 | `Super + Print`         | Flameshot GUI             |
 | `Print`                 | Chụp màn hình (auto-save) |
+| `Shift + Print`         | Chụp toàn màn hình, lưu và copy |
+| `Ctrl + Shift + Print`  | Chụp toàn màn hình vào clipboard |
 
 ### Bspwm & Sxhkd
 

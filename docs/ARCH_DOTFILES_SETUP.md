@@ -554,7 +554,7 @@ Kết quả mong đợi: X11 có `DISPLAY`, `bspwm` liệt kê **I đến IX**, 
 | Screenshot      | `Print` / `Super + Print`                                                               | Flameshot mở; lưu được vào `~/images/Screenshots`                                            |
 | Khóa màn hình   | `Super + P` rồi chọn khóa                                                               | Khóa được và mở lại bằng mật khẩu                                                            |
 
-Cấu hình bspwm hiện tạo 9 workspace nhưng sxhkd còn binding Super + 0 cho workspace thứ 10. Không coi Super + 0 là phép kiểm tra thành công bắt buộc; muốn dùng workspace thứ 10 cần chỉnh riêng cả cấu hình workspace và tài liệu.
+Cấu hình bspwm tạo 9 workspace và sxhkd chỉ gán Super + 1-9. Muốn dùng workspace thứ 10 cần chỉnh cả cấu hình workspace, sxhkd và tài liệu.
 
 ### 8.3 Kiểm thử script có sẵn trong repo
 

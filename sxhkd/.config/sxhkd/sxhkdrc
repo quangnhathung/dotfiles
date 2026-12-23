@@ -15,9 +15,9 @@ alt + ~Tab
 super + space
     gapplication action io.dotfiles.WheelLauncher toggle || ~/.local/bin/wheel-launcher
 
-# classic rofi launcher
+# classic rofi launcher (press again to close: kb-cancel in rofi/config.rasi)
 super + shift + space
-    pgrep -x rofi >/dev/null && killall rofi || rofi -show drun -theme ~/.config/rofi/config.rasi
+    rofi -show drun -theme ~/.config/rofi/config.rasi
 
 # macOS-style application dock (disabled)
 # super + d
@@ -111,8 +111,8 @@ super + {grave,Tab}
 #	bspc wm -h on
 
 # focus or send to the given desktop
-super + {_,shift + }{1-9,0}
-	bspc {desktop -f,node -d} '^{1-9,10}'
+super + {_,shift + }{1-9}
+	bspc {desktop -f,node -d} '^{1-9}'
 
 #
 # preselect
@@ -189,10 +189,6 @@ XF86AudioMute
 XF86AudioMicMute
 	wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle
 
-# navigate
-super + g
-    rofi -show window -theme ~/.config/rofi/config.rasi
-
 super + Print
 	~/flameshot-13.3.AppImage gui
 
@@ -210,9 +206,6 @@ super + v
 
 shift + Print
     ~/flameshot-13.3.AppImage full -c -p ~/images/Screenshots
-
-ctrl + Print
-    ~/flameshot-13.3.AppImage gui
 
 ctrl + shift + Print
     ~/flameshot-13.3.AppImage full -c

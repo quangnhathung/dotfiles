@@ -11,7 +11,7 @@ configuration {
     hover-select: true;
     me-select-entry: "";
     me-accept-entry: "MousePrimary";
-    kb-cancel: "Escape,Super+space";
+    kb-cancel: "Escape,Super+Shift+space";
     drun-match-fields: "name";
     matching: "fuzzy";
     sort: true;
