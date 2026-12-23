@@ -431,7 +431,7 @@ def run(args, x, items, handoff=None, cache=None, control=None, warmup=False):
         if pages > 1:
             choose(((page + step) % pages) * PAGE_SIZE)
 
-    def text(cr, value, px, py, size, color, font='Adwaita Sans', bold=False, max_width=None, lines=1):
+    def text(cr, value, px, py, size, color, font='Adwaita Sans', bold=False, max_width=None, lines=1, outline=False):
         key = (value, size, color, font, bold, max_width, lines, scale)
         layouts = cache['layouts']
         layout = layouts.get(key)
@@ -457,13 +457,20 @@ def run(args, x, items, handoff=None, cache=None, control=None, warmup=False):
             layouts.move_to_end(key)
             PangoCairo.update_layout(cr, layout)
         tw, th = layout.get_pixel_size()
+        x, y = px - (max_width if max_width else tw) / 2, py - th / 2
+        if outline:  # captions sit straight on the desktop, so they carry their own contrast
+            cr.new_path()
+            cr.move_to(x, y)
+            PangoCairo.layout_path(cr, layout)
+            cr.set_source_rgba(0.04, 0.04, 0.07, 0.85)
+            cr.set_line_width(3.5)
+            cr.set_line_join(1)  # cairo.LINE_JOIN_ROUND
+            cr.stroke()
         cr.set_source_rgba(*color)
-        cr.move_to(px - (max_width if max_width else tw) / 2, py - th / 2)
+        cr.move_to(x, y)
         PangoCairo.show_layout(cr, layout)
 
     def draw(widget, cr, w, h):
-        cr.set_source_rgba(0.035, 0.035, 0.06, 0.44)
-        cr.paint()
         indices = page_indices()
         step = math.tau / len(indices) if indices else math.tau
         # Raised sectors render last, including while the previous one settles.
@@ -526,11 +533,11 @@ def run(args, x, items, handoff=None, cache=None, control=None, warmup=False):
         text(cr, f'{len(items)} cửa sổ' if items else 'Không có cửa sổ', cx, cy + 10, 12, (0.80, 0.84, 0.96, 1))
         text(cr, f'{page + 1} / {pages}', cx, cy + 32, 10, (0.65, 0.68, 0.78, 1))
         text(cr, items[selection].title if selection is not None else 'Chọn cửa sổ',
-             cx, cy + radius + 27, 13, (0.80, 0.84, 0.96, 1), max_width=min(width - 48, 900), lines=2)
+             cx, cy + radius + 27, 13, (0.80, 0.84, 0.96, 1), max_width=min(width - 48, 900), lines=2, outline=True)
         text(cr, 'Giữ Alt + Tab · Thả để chuyển' if args.hold else 'Alt + Tab bật/tắt · Enter / Click để chuyển',
-             cx, cy + radius + 64, 12, (0.80, 0.84, 0.96, 1))
+             cx, cy + radius + 64, 12, (0.80, 0.84, 0.96, 1), outline=True)
         text(cr, ('1–9, 0 / ← → chọn' if args.hold else '1–9, 0 / Tab / ← → chọn') + ' · Cuộn / PgUp PgDn đổi trang · Esc hủy',
-             cx, cy + radius + 87, 10, (0.65, 0.68, 0.78, 1), max_width=width - 32)
+             cx, cy + radius + 87, 10, (0.65, 0.68, 0.78, 1), max_width=width - 32, outline=True)
 
     area.set_draw_func(draw)
 
