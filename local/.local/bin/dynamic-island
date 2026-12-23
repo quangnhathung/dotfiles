@@ -213,12 +213,14 @@ def screen_record_command(mon_x, mon_y, mon_w, mon_h, out_path, audio='none',
     return cmd
 
 
-def rofi_pick(prompt, options, fmt='i'):
+def rofi_pick(prompt, options, fmt='i', hint='Tìm kiếm...'):
     """Show a Rofi dmenu; return the index (fmt 'i') or text (fmt 's'), None if cancelled."""
-    theme = Path.home() / '.config/rofi/config.rasi'
+    # Same popup as chrome-picker.sh (Account_Chrome_Manager), sized to the options.
+    theme = Path.home() / '.config/rofi/chrome-menu.rasi'
     cmd = ['rofi', '-dmenu', '-i', '-format', fmt, '-p', prompt]
     if theme.exists():
-        cmd += ['-theme', str(theme)]
+        cmd += ['-theme', str(theme), '-theme-str',
+                f'listview {{ lines: {len(options)}; }} entry {{ placeholder: "{hint}"; }}']
     try:
         proc = subprocess.run(
             cmd, input='\n'.join(options), text=True,
@@ -1029,13 +1031,18 @@ class DynamicIsland:
         threading.Thread(target=self._timer_menu_worker, daemon=True).start()
 
     def _timer_menu_worker(self):
-        choice = rofi_pick('Hẹn giờ (số phút)', [
-            '25  Pomodoro', '5  Nghỉ ngắn', '15  Nghỉ dài', '50  Tập trung',
-        ], fmt='f|s')
-        # A typed number wins over the row rofi fuzzy-matched it to ("1" matches "15").
+        presets = ((25, '󰔟', 'Pomodoro'), (5, '󰅶', 'Nghỉ ngắn'), (15, '󰒲', 'Nghỉ dài'), (50, '󰓾', 'Tập trung'))
+        choice = rofi_pick(
+            '󰔛  Hẹn giờ:',
+            [f'{icon}  {n}. {name} · {m} phút' for n, (m, icon, name) in enumerate(presets, 1)],
+            fmt='f|i', hint='Hoặc gõ số phút...',
+        )
+        # A typed number wins over the row rofi matched it to ("1" matches "1. Pomodoro").
         typed, _, row = (choice or '').partition('|')
         minutes = parse_minutes(typed)
-        GLib.idle_add(self.start_timer, parse_minutes(row) if minutes is None else minutes)
+        if minutes is None and row.isdigit():
+            minutes = presets[int(row)][0]
+        GLib.idle_add(self.start_timer, minutes)
 
     def start_timer(self, minutes):
         if minutes is not None:
@@ -1188,19 +1195,19 @@ class DynamicIsland:
         threading.Thread(target=self._record_menu_worker, args=(mon,), daemon=True).start()
 
     def _record_menu_worker(self, mon):
-        area_idx = rofi_pick('Quay màn hình', [
-            '󰍹  Toàn màn hình',
-            '󰆞  Chọn vùng tự do',
-            '󰖯  Chọn cửa sổ',
+        area_idx = rofi_pick('󰑋  Quay:', [
+            '󰍹  1. Toàn màn hình',
+            '󰆞  2. Chọn vùng tự do',
+            '󰖯  3. Chọn cửa sổ',
         ])
         if area_idx is None:
             GLib.idle_add(self._finish_record_pick, None, None)
             return
-        audio_idx = rofi_pick('Âm thanh', [
-            '󰖁  Không âm thanh',
-            '󰕾  Âm thanh hệ thống',
-            '󰍬  Micro',
-            '󰋋  Hệ thống + Micro',
+        audio_idx = rofi_pick('󰕾  Âm thanh:', [
+            '󰖁  1. Không âm thanh',
+            '󰕾  2. Âm thanh hệ thống',
+            '󰍬  3. Micro',
+            '󰋋  4. Hệ thống + Micro',
         ])
         if audio_idx is None:
             GLib.idle_add(self._finish_record_pick, None, None)

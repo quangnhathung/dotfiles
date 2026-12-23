@@ -205,7 +205,7 @@ class DynamicIslandTests(unittest.TestCase):
 
     def test_typed_timer_minutes_beat_matched_row(self):
         app = MODULE['DynamicIsland']()
-        for choice, expected in (('1|15  Nghỉ dài', 1), ('|25  Pomodoro', 25), ('nghỉ|5  Nghỉ ngắn', 5), (None, None)):
+        for choice, expected in (('1|0', 1), ('|0', 25), ('nghỉ|1', 5), ('1000|-1', None), (None, None)):
             with mock.patch.dict(app._timer_menu_worker.__globals__, rofi_pick=lambda *a, **k: choice), \
                  mock.patch.object(MODULE['GLib'], 'idle_add') as idle:
                 app._timer_menu_worker()

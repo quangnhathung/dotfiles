@@ -515,7 +515,7 @@ Layout hiện tại:
 
 - `config.rasi` -- App launcher (drun mode)
 - `powermenu.rasi` -- Power menu (grid)
-- `chrome-menu.rasi` -- Chrome profile picker
+- `chrome-menu.rasi` -- Chrome profile picker, menu quay màn hình / hẹn giờ của Dynamic Island
 
 ---
 
