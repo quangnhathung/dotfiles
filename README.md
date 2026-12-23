@@ -152,7 +152,7 @@ Main components:
 
 ## Deployment Guide
 
-See **[Deploying and restoring the dotfiles on Arch Linux](docs/ARCH_DOTFILES_SETUP.md)** to rebuild the setup after reinstalling.
+See **[Deploying and restoring the dotfiles on Arch Linux](docs/ARCH_DOTFILES_SETUP.md)** to rebuild the setup after reinstalling. To automate it, run `./install.sh --dry-run`, then `./install.sh` (packages, directories, TPM and Stow; see [options](docs/ARCH_DOTFILES_SETUP.md#install-sh)).
 
 The guide assumes a machine that already has Arch, networking, a sudo account and a working X11/bspwm session. The steps are:
 
@@ -603,7 +603,7 @@ Polybar is disabled by default. If you have re-enabled it, it is normal for it t
 ## TODO
 
 - [ ] Hyprland (Wayland) support
-- [ ] Automated installer (install.sh)
+- [x] Automated installer (`install.sh`, see the [setup guide](docs/ARCH_DOTFILES_SETUP.md#install-sh))
 - [ ] Nix / Home Manager package
 - [ ] Theme switcher (Catppuccin flavors)
 - [x] English documentation
