@@ -227,7 +227,7 @@ class DynamicIslandTests(unittest.TestCase):
             setattr(app, f'{name}_btn', mock.MagicMock())
         app.kew_row, app.user_label = mock.MagicMock(), mock.MagicMock()
         app.kew_wave, app.tray_pill = (mock.MagicMock(get_visible=mock.Mock(return_value=False)) for _ in range(2))
-        app.wave = mock.MagicMock()
+        app.wave, app.cat = mock.MagicMock(), mock.MagicMock()
         app._apply_status(False, False, False, False, False, '', False, False, '',
                           50, False, 40, 0, True, 30, False, '2', 'Code')
         app.ctx_pill.set_text.assert_called_with('2 · Code')
@@ -257,6 +257,28 @@ class DynamicIslandTests(unittest.TestCase):
 
 
 class WaveAndTrayTests(unittest.TestCase):
+    def test_cat_flees_only_from_rapid_clicks(self):
+        clicks = []
+        self.assertEqual([MODULE['pet_reaction'](clicks, t) for t in (0, .5, 1, 1.5, 2)],
+                         ['happy'] * 4 + ['flee'])
+        self.assertEqual(MODULE['pet_reaction'](clicks, 2.5), 'happy')
+
+    def test_cat_flight_leaves_hides_three_seconds_and_returns(self):
+        path = [MODULE['flee_offset'](left) for left in range(MODULE['CAT_FLEE_FRAMES'], 0, -1)]
+        self.assertEqual(path[:5], [0, 8, 16, 24, 32])
+        self.assertEqual(path[5:-5], [None] * 20)
+        self.assertEqual(path[-5:], [-40, -32, -24, -16, -8])
+
+    def test_cat_sprites_fit_their_grid(self):
+        for frames in MODULE['CAT_SPRITES'].values():
+            for rows in frames:
+                self.assertEqual({(len(rows), len(row)) for row in rows}, {(12, 20)})
+                self.assertLessEqual(set(''.join(rows)) - {'.'}, set(MODULE['CAT_COLORS']))
+
+    def test_cat_mood_cpu_beats_music(self):
+        mood = MODULE['cat_mood']
+        self.assertEqual([mood(10, False), mood(10, True), mood(80, True)], ['sleep', 'dance', 'run'])
+
     def test_dropped_text_is_links_files_or_a_snippet(self):
         items = MODULE['text_items']
         self.assertEqual(items('https://a.vn/x\nfile:///tmp/a%20b'), [('link', 'https://a.vn/x'), ('file', '/tmp/a b')])
