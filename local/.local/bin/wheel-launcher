@@ -113,6 +113,8 @@ def main():
             self.area.set_draw_func(self.draw)
             self.entry = Gtk.Entry(placeholder_text='Search')
             self.entry.add_css_class('wheel-search')
+            self.entry.set_width_chars(1)      # else the default text width overrides our size
+            self.entry.set_max_width_chars(1)
             self.entry.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY, 'system-search-symbolic')
             backdrop = Gtk.DrawingArea()  # invisible; only tells us the screen size
             self.stage = Gtk.Fixed()      # lets the search box and wheel slide past the edge
@@ -158,16 +160,21 @@ def main():
                 self.icons = {}
             top = max(0, (height - height * 2 // 5) // 2)
             self.screen_w, self.top = width, top
-            self.entry.set_size_request(int(300 * k), -1)
+            self.entry.set_size_request(self.wheel_width(), -1)
             self.area.set_size_request(int(580 * k), int(400 * k))
             self.place()
+
+        def wheel_width(self):
+            """From the selected icon's left edge to the right edge of the end icons."""
+            arc = RADIUS * (1 - math.cos(3 * STEP))
+            return int((arc + ICON_RADII[0] + ICON_RADII[3]) * self.k)
 
         def place(self):
             """Position both widgets for the current slide progress."""
             # One curve: eases out while opening and, run backwards, eases in while closing.
             off = (1 - self.reveal) ** 3 * 440 * self.k
             self.stage.move(self.area, self.screen_w - int(580 * self.k) + off, self.top + 52)
-            self.stage.move(self.entry, self.screen_w - int(300 * self.k) - 12 + off, self.top)
+            self.stage.move(self.entry, self.screen_w - int(6 * self.k) - self.wheel_width() + off, self.top)
             for widget in (self.area, self.entry):
                 widget.set_opacity(min(1.0, self.reveal * 1.6))
 
