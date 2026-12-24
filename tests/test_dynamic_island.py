@@ -284,6 +284,39 @@ class WaveAndTrayTests(unittest.TestCase):
         self.assertEqual(path[5:-5], [None] * 20)
         self.assertEqual(path[-5:], [-40, -32, -24, -16, -8])
 
+    def test_cat_follows_typing_without_overriding_other_moods(self):
+        mood, typing = MODULE['cat_mood'], MODULE['Typing']()
+        self.assertEqual([mood(0, False, typing=p) for p in (None, 'slow', 'fast')], ['sleep', 'type', 'run'])
+        for busy in ({'recording': True}, {'looking': True}, {'focus': True}, {'hungry': True}):
+            self.assertNotIn(mood(0, False, typing='slow', **busy), ('type', 'run'))
+        self.assertEqual(mood(0, True, typing='slow'), 'dance')
+        # idle drops by a key press; moving the pointer or no activity at all is not typing
+        pointer, t = (5, 5), 0.0
+        typing.update(10.0, pointer, t)
+        self.assertEqual(typing.update(0.0, (9, 9), t), (None, False))       # mouse moved
+        self.assertEqual(typing.update(0.15, (9, 9), t), (None, False))      # nothing happened
+        pace = None
+        for _ in range(10):                                                  # a key a second for 10 s
+            t += 1.0
+            typing.update(1.0, (9, 9), t)
+            pace, _ = typing.update(0.0, (9, 9), t)
+        self.assertEqual(pace, 'slow')
+        for _ in range(7):                                                   # 7 presses within 1.5 s
+            t += 0.1
+            typing.update(1.0, (9, 9), t)
+            pace, _ = typing.update(0.0, (9, 9), t)
+        self.assertEqual(pace, 'fast')
+        self.assertEqual(typing.update(1.0, (9, 9), t + 4)[1], True)          # stopped after long typing: yawn
+        self.assertEqual(typing.update(1.5, (9, 9), t + 5)[1], False)         # only once
+
+    def test_cat_food_by_file_type(self):
+        kind = MODULE['food_kind']
+        self.assertEqual([kind(n) for n in ('a.PNG', 'b.pdf', 'c.tar.gz', 'd.txt', 'noext')],
+                         ['fish', 'book', 'box', None, None])
+        self.assertEqual(set(MODULE['FOOD_SPRITES']), {'fish', 'book', 'box'})
+        for rows in MODULE['FOOD_SPRITES'].values():
+            self.assertEqual({len(r) for r in rows}, {7})
+
     def test_cat_sprites_fit_their_grid(self):
         for frames in MODULE['CAT_SPRITES'].values():
             for rows in frames:

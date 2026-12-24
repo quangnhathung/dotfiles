@@ -18,7 +18,7 @@ Configuration checked on **2026-12-23**. Arch is a rolling release: check packag
 2. [Inventory of what gets deployed](#kiem-ke)
 3. [Install dependencies](#dependency)
 4. [Get the repo and prepare external assets](#tai-nguyen)
-5. [Adjust for your account and hardware](#tuy-chinh)
+5. [Adjust for your account and hardware](#tuy-chinh) (and the [automated `install.sh`](#install-sh))
 6. [Deploy with GNU Stow](#stow)
 7. [Finish configuring each component](#hoan-tat)
 8. [Log in again and run acceptance checks](#nghiem-thu)
@@ -310,6 +310,29 @@ fi
 ```
 
 Keep the aliases for tools you want to use, and remove or adjust personal ones such as VPN, the Android emulator and download paths as needed. You do not need a development environment to deploy the desktop. Keep a diff of machine-specific changes before updating the repo later.
+
+<a id="install-sh"></a>
+
+## 5.5 Automated install with `install.sh`
+
+The repo root has `install.sh`, which runs sections 3, 4.2 and 6 for you: it installs the pacman packages (and the AUR ones through `yay`/`paru` when available), creates the data directories, clones TPM, then runs a Stow dry run and deploys with the same package list and filters as section 6.1. It **does not edit any file in the repo**; it only prints the machine-specific values from section 5 (battery, Wi-Fi, backlight, Rofi image paths) so you can fix them yourself. Run it as a regular user, never with `sudo`.
+
+```bash
+cd "$HOME/dotfiles"
+./install.sh --dry-run      # preview; changes nothing
+./install.sh                # full install
+```
+
+| Option | Effect |
+| --- | --- |
+| `-n`, `--dry-run` | Print every command instead of running it |
+| `-y`, `--yes` | Pass `--noconfirm` to pacman/AUR helper |
+| `--backup` | Move files that block Stow to `~/.local/state/dotfiles-backups/<time>` (without it the script stops and lists them) |
+| `--skip-packages` | Only create directories and deploy with Stow |
+| `--with-bash` | Also stow `bash` (review section 5 first) |
+| `--with-polybar` | Also stow `polybar` and `mac-dock` |
+
+It does not provide the Flameshot AppImage (section 4.3), wallpapers/Rofi images (section 4.2), the input method variables (section 7.2) or the hardware edits in section 5; do those by hand. If you prefer to do everything manually, skip this section and follow sections 3 to 6.
 
 <a id="stow"></a>
 

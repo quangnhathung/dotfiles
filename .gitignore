@@ -13,3 +13,4 @@ __pycache__/
 *.bak
 kew/.config/kew/library.dat
 fcitx5/.config/fcitx5/conf/cached_layouts
+*.old
