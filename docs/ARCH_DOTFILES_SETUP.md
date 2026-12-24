@@ -315,7 +315,7 @@ Keep the aliases for tools you want to use, and remove or adjust personal ones s
 
 ## 5.5 Automated install with `install.sh`
 
-The repo root has `install.sh`, which runs sections 3, 4.2 and 6 for you: it installs the pacman packages (and the AUR ones through `yay`/`paru` when available), creates the data directories, clones TPM, then runs a Stow dry run and deploys with the same package list and filters as section 6.1. It **does not edit any file in the repo**; it only prints the machine-specific values from section 5 (battery, Wi-Fi, backlight, Rofi image paths) so you can fix them yourself. Run it as a regular user, never with `sudo`.
+The repo root has `install.sh`, which installs the pacman and AUR packages (building `yay` if needed), creates the data directories, clones TPM, deploys with Stow, adds default wallpaper and Greenclip config where missing, sets up touchpad and `ly` under `/etc`, and enables `ly`, NetworkManager and Bluetooth. It does not edit files in the repo. Run it as a regular user, never with `sudo`.
 
 ```bash
 cd "$HOME/dotfiles"
@@ -328,11 +328,12 @@ cd "$HOME/dotfiles"
 | `-n`, `--dry-run` | Print every command instead of running it |
 | `-y`, `--yes` | Pass `--noconfirm` to pacman/AUR helper |
 | `--backup` | Move files that block Stow to `~/.local/state/dotfiles-backups/<time>` (without it the script stops and lists them) |
+| `--no-system` | Do not touch `/etc` or enable services |
 | `--skip-packages` | Only create directories and deploy with Stow |
 | `--with-bash` | Also stow `bash` (review section 5 first) |
 | `--with-polybar` | Also stow `polybar` and `mac-dock` |
 
-It does not provide the Flameshot AppImage (section 4.3), wallpapers/Rofi images (section 4.2), the input method variables (section 7.2) or the hardware edits in section 5; do those by hand. If you prefer to do everything manually, skip this section and follow sections 3 to 6.
+Screenshot keys use `~/.local/bin/flameshot-run`, which prefers `~/flameshot-13.3.AppImage` and falls back to the `flameshot` package. Hardware values in section 5 (battery, Wi-Fi) still need a manual check. Sections 4.3 and 7.2 are only needed for manual installs.
 
 <a id="stow"></a>
 
@@ -344,7 +345,7 @@ Run as your regular user. The same filters are used for the dry run, deployment,
 
 ```bash
 repo_root="$HOME/dotfiles"
-core_packages=(alacritty bspwm dunst fcitx5 local picom rofi sxhkd)
+core_packages=(alacritty bspwm dunst fcitx5 gtk local picom rofi sxhkd x11)
 app_packages=(btop fastfetch kew mpv tmux)
 # Optional, to also deploy Polybar / Mac Dock (disabled by default in bspwmrc/sxhkdrc):
 # optional_packages=(polybar mac-dock)

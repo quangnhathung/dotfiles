@@ -7,6 +7,8 @@ mapfile -t WALLPAPERS < <(find "$WALL_DIR" -type f | sort)
 
 TOTAL=${#WALLPAPERS[@]}
 
+[ "$TOTAL" -gt 0 ] || exit 0
+
 mkdir -p "$HOME/.cache"
 
 if [ ! -f "$STATE_FILE" ]; then

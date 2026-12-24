@@ -34,7 +34,7 @@ window {
     border-color: @border-col;
     border-radius: 12px;
     padding: 15px 10px;
-    background-image: url("/home/quangnhathung/images/Theme/menu.jpeg", width);
+    background-image: url("~/images/Theme/menu.jpeg", width);
 }
 
 /* Ẩn thanh tìm kiếm, chỉ hiện danh sách */

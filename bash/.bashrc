@@ -15,7 +15,7 @@ export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion
 
 # >>> Codex installer >>>
-export PATH="/home/quangnhathung/.local/bin:$PATH"
+export PATH="$HOME/.local/bin:$PATH"
 # <<< Codex installer <<<
 export PATH="$HOME/.dotnet/tools:$PATH"
 
@@ -38,7 +38,6 @@ function yy() {
 	fi
 	rm -f -- "$tmp"
 }
-alias vpn='sudo openvpn --config ~/Downloads/client04-khoinguyen.ovpn'
 alias youtubemp4='yt-dlp -f "bv*+ba/b" --merge-output-format mp4 -P ~/Videos '
 alias dockerStart='sudo systemctl start docker'
 alias dockerStop='sudo systemctl stop docker.service docker.socket'
@@ -52,7 +51,6 @@ alias storage='ncdu /'
 alias codex-work='CODEX_HOME="$HOME/.codex-account2" \
 codex --no-daemon -c 'cli_auth_credentials_store="file"''
 alias claude1='CLAUDE_CONFIG_DIR="$HOME/.claude1" claude'
-alias ssh123='ssh -i ~/.ssh/id_ed25519_edumy quanghung@34.74.249.123'
 #--------nhóm lệnh thao tác với HDMI------
 # xem porrt
 alias hdmi-status='watch -n 1 "xrandr --query | grep HDM\I"'
@@ -90,10 +88,10 @@ export FZF_DEFAULT_OPTS=" \
 --border rounded --margin 1 --padding 1"
 export PYENV_ROOT="$HOME/.pyenv"
 [[ -d $PYENV_ROOT/bin ]] && export PATH="$PYENV_ROOT/bin:$PATH"
-eval "$(pyenv init -)"
+command -v pyenv >/dev/null && eval "$(pyenv init -)"
 PS1='\w ─> '
 
-export PATH="/home/quangnhathung/bin:$PATH"
+export PATH="$HOME/bin:$PATH"
 export WOKWI_CLI_TOKEN="YOUR_WOKWI_TOKEN"
 export UseSharedCompilation=false
 export UseSharedCompilation=false
@@ -148,3 +146,6 @@ rec-all() {
     -c:a aac -b:a 192k \
     "$_REC_DIR/rec_both_audio_$(date +%Y%m%d_%H%M%S).mp4"
 }
+
+# Alias riêng của máy (không commit)
+[ -f ~/.bashrc.local ] && . ~/.bashrc.local
