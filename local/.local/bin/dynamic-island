@@ -395,6 +395,27 @@ def probe_volume():
         return None, False
 
 
+def app_matches(app, wm_class):
+    """'Google Chrome' matches the window class 'Google-chrome' (case and punctuation ignored)."""
+    a, c = (re.sub(r'[^a-z0-9]', '', s.lower()) for s in (app, wm_class))
+    return bool(a and c and (a in c or c in a))
+
+
+def focus_app_window(app):
+    """Raise the first window whose WM_CLASS matches the app name, switching workspace if needed."""
+    try:
+        for wid in subprocess.check_output(['bspc', 'query', '-N', '-n', '.window'], text=True, timeout=1).split():
+            out = subprocess.check_output(['xprop', '-id', wid, 'WM_CLASS'], text=True,
+                                          stderr=subprocess.DEVNULL, timeout=0.4)
+            if any(app_matches(app, name) for name in re.findall(r'"([^"]*)"', out)):
+                subprocess.run(['bspc', 'node', wid, '-g', 'hidden=off'], check=False)
+                subprocess.run(['bspc', 'node', wid, '-f'], check=False)
+                return True
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return False
+
+
 def format_window_context(class_name, instance_name, title):
     """Build a concise label from WM class/instance/title (handles VS Code files & Chrome clones)."""
     cls = (class_name or '').strip()
@@ -779,6 +800,7 @@ class DynamicIsland:
         self.tick_id = None
         self.leave_timer = None
         self.enter_timer = None
+        self.hovered = False  # the pointer has been over the open island (a command-opened one stays until then)
         self.poll_id = None
         self._probing = False
         self.cam_proc = None
@@ -791,6 +813,7 @@ class DynamicIsland:
         self.dnd = False
         self.waiting = 0
         self.latest = ''
+        self.latest_target = None  # (id, has default action, app) of the notification shown in the row
         self._last_id = 0
         self._popup = None
         self._bus = None
@@ -1007,6 +1030,10 @@ class DynamicIsland:
         self.notif_label.set_hexpand(True)
         # Ellipsize by pixels: hidden rows still set the island's minimum width, and CJK is double-width.
         self.notif_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.notif_label.set_cursor_from_name('pointer')
+        click = Gtk.GestureClick()
+        click.connect('released', self._on_latest_click)
+        self.notif_label.add_controller(click)
         self.timer_btn = self._btn('󰔛  Timer', self.on_timer_button)
         for w in (self.dnd_btn, self.notif_label, self.timer_btn):
             self.tools_row.append(w)
@@ -1246,6 +1273,7 @@ class DynamicIsland:
             nid = self._last_id
         body = re.sub(r'<[^>]*>', '', body)
         self.latest = ' '.join(f'{app}: {summary} {body}'.split())
+        self.latest_target = (nid, 'default' in actions, app) if app != 'DynamicIsland' else None
         if self.dnd and not urgent:
             self.waiting += 1
         else:
@@ -1264,6 +1292,15 @@ class DynamicIsland:
         if self._popup:
             nid, self._popup = self._popup[0], None
             self._emit('NotificationClosed', '(uu)', nid, reason)
+
+    def _on_latest_click(self, *_args):
+        """Open what the notification in the row is about: its own default action, else its app's window."""
+        if not self.latest_target:
+            return
+        nid, clickable, app = self.latest_target
+        if clickable:
+            self._emit('ActionInvoked', '(us)', nid, 'default')
+        threading.Thread(target=focus_app_window, args=(app,), daemon=True).start()
 
     def _on_popup_click(self, *_args):
         if not self._popup:
@@ -1336,7 +1373,7 @@ class DynamicIsland:
             if left <= 0:
                 self.timer_end = left = None
                 done = f'Time is up · {self.timer_minutes} min'
-                self.latest = done
+                self.latest, self.latest_target = done, None
                 self._close_popup(2)
                 self._update_notifications()
                 self.peek('󰔛', done, ms=5000, urgent=True)
@@ -1719,7 +1756,7 @@ class DynamicIsland:
             return True
         if self.visible:
             self.raise_window()
-            if self.expanded and not self.hover.contains_pointer():
+            if self.expanded and self.hovered and not self.hover.contains_pointer():
                 self.on_leave()  # safety net: a missed leave event must not leave the island open
         now = time.localtime()
         self.clock_label.set_text(time.strftime('%H:%M', now))
@@ -1876,6 +1913,7 @@ class DynamicIsland:
         return False
 
     def on_enter(self, *_args):
+        self.hovered = self.expanded or self.hovered
         if self.leave_timer is not None:
             GLib.source_remove(self.leave_timer)
             self.leave_timer = None
@@ -2067,6 +2105,7 @@ class DynamicIsland:
         if not self.visible:
             return
         self.expanded = bool(expand)
+        self.hovered = self.hovered and self.expanded
         if self.expanded:
             self.refresh_status(force=True)
         self.animate(

@@ -36,6 +36,13 @@ class DynamicIslandTests(unittest.TestCase):
             value, vel, _done = step(value, vel, 1.0, 1 / 60)
             self.assertLessEqual(value, 1.003)
 
+    def test_notification_app_matches_window_class(self):
+        match = MODULE['app_matches']
+        self.assertTrue(match('Google Chrome', 'Google-chrome'))
+        self.assertTrue(match('Telegram Desktop', 'TelegramDesktop'))
+        self.assertFalse(match('Google Chrome', 'Alacritty'))
+        self.assertFalse(match('', 'Alacritty'))
+
     def test_spring_step_converges_smoothly(self):
         step = MODULE['spring_step']
         val, vel, done = 0.0, 0.0, False
