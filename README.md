@@ -351,7 +351,7 @@ background process. Background startup errors go to
 | Same, with 5 windows kept | Swaps places with the selected window, which returns to the current workspace |
 | Click the bubble | Opens the window beside it; it follows you across workspaces |
 | Click the bubble again, or outside the window | Tucks the window back |
-| Hover (2 or more windows) | Opens a looping column of app icons: scroll to move one between the `> <` marks, click any icon to open it |
+| Hover (2 or more windows) | Opens a looping column of app icons (Chrome web apps show their own): scroll to move one between the `> <` marks and see its title, click any icon to open it |
 | Drag the bubble | Moves it; it snaps to the nearest side |
 | Middle-click an icon, or drag an unselected one out of the column | Returns the window to the current workspace |
 
