@@ -21,6 +21,8 @@ import time
 
 
 PAGE_SIZE = 10
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # search_match lives next to this file
+from search_match import match_rank  # noqa: E402
 
 
 @dataclass(frozen=True)
@@ -79,6 +81,23 @@ def window_title(item):
     except (OSError, subprocess.TimeoutExpired):
         pass
     return item.app
+
+
+def apply_key(query, sym):
+    """Backspace or a printable key (keysym 0x20-0x7e) edits the search text."""
+    if sym == 0xff08:
+        return query[:-1]
+    if 0x20 <= sym <= 0x7e and (query or sym != 0x20):
+        return query + chr(sym)
+    return query
+
+
+def search_windows(items, query):
+    """Windows whose title, app or workspace contain the query, in the given (recent-first) order."""
+    if not query.strip():
+        return list(items)
+    ranked = [(match_rank(f'{i.title} {i.app} {i.workspace}', query), n, i) for n, i in enumerate(items)]
+    return [i for rank, _n, i in sorted(r for r in ranked if r[0] is not None and r[0] < 3)]
 
 
 def filter_window_items(items, allowed_ids=None):
@@ -332,6 +351,7 @@ def run(args, x, items, handoff=None, cache=None, control=None, warmup=False):
     cx, cy = width / 2, height / 2
     radius = min(280, width * 0.43, height * 0.38)
     inner = radius * 0.32
+    source, query = items, ''
     selection = 0 if items else None
     page = 0
     pages = max(1, math.ceil(len(items) / PAGE_SIZE))
@@ -425,6 +445,18 @@ def run(args, x, items, handoff=None, cache=None, control=None, warmup=False):
         if animation_id is None:
             animation_time = 0
             animation_id = area.add_tick_callback(animate)
+        area.queue_draw()
+
+    def refilter(value):
+        nonlocal query, items, selection, page, pages, hover_levels
+        if value == query:
+            return
+        query, items = value, search_windows(source, value)
+        selection, page = (0 if items else None), 0
+        pages = max(1, math.ceil(len(items) / PAGE_SIZE))
+        hover_levels = [0.0] * len(items)
+        if items:
+            hover_levels[0] = 1.0
         area.queue_draw()
 
     def turn_page(step):
@@ -529,6 +561,19 @@ def run(args, x, items, handoff=None, cache=None, control=None, warmup=False):
         cr.arc(cx, cy, inner - 5, 0, math.tau)
         cr.set_source_rgba(0.067, 0.067, 0.106, 0.98)
         cr.fill()
+        bw, bh, bx, by = 340, 34, cx - 170, cy - radius - 76  # clear of the lifted top slice
+        cr.new_path()
+        for ax, start in ((bx + bw - 17, -90), (bx + bw - 17, 0), (bx + 17, 90), (bx + 17, 180)):
+            cr.arc(ax, by + 17, 17, math.radians(start), math.radians(start + 90))
+        cr.close_path()
+        cr.set_source_rgba(0.067, 0.067, 0.106, 0.96)
+        cr.fill_preserve()
+        cr.set_source_rgba(*((0.537, 0.706, 0.98, 1) if query else (0.27, 0.28, 0.36, 1)))
+        cr.set_line_width(1.5)
+        cr.stroke()
+        text(cr, '', bx + 24, by + 17, 14, (0.537, 0.706, 0.98, 1), 'Symbols Nerd Font')
+        text(cr, query + '▏' if query else 'Gõ để tìm cửa sổ…', cx + 10, by + 17, 13,
+             (0.80, 0.84, 0.96, 1) if query else (0.65, 0.68, 0.78, 1), max_width=bw - 70)
         text(cr, 'ALT + TAB', cx, cy - 12, 12, (0.537, 0.706, 0.98, 1), bold=True)
         text(cr, f'{len(items)} cửa sổ' if items else 'Không có cửa sổ', cx, cy + 10, 12, (0.80, 0.84, 0.96, 1))
         text(cr, f'{page + 1} / {pages}', cx, cy + 32, 10, (0.65, 0.68, 0.78, 1))
@@ -536,7 +581,7 @@ def run(args, x, items, handoff=None, cache=None, control=None, warmup=False):
              cx, cy + radius + 27, 13, (0.80, 0.84, 0.96, 1), max_width=min(width - 48, 900), lines=2, outline=True)
         text(cr, 'Giữ Alt + Tab · Thả để chuyển' if args.hold else 'Alt + Tab bật/tắt · Enter / Click để chuyển',
              cx, cy + radius + 64, 12, (0.80, 0.84, 0.96, 1), outline=True)
-        text(cr, ('1–9, 0 / ← → chọn' if args.hold else '1–9, 0 / Tab / ← → chọn') + ' · Cuộn / PgUp PgDn đổi trang · Esc hủy',
+        text(cr, ('1–9, 0 / ← → chọn' if args.hold else '1–9, 0 / Tab / ← → chọn') + ' · Gõ để tìm · Cuộn / PgUp PgDn đổi trang · Esc hủy',
              cx, cy + radius + 87, 10, (0.65, 0.68, 0.78, 1), max_width=width - 32, outline=True)
 
     area.set_draw_func(draw)
@@ -545,7 +590,7 @@ def run(args, x, items, handoff=None, cache=None, control=None, warmup=False):
         nonlocal closing, outcome
         if closing:
             return
-        closing, outcome = True, index
+        closing, outcome = True, None if index is None else source.index(items[index])  # callers index the full list
         # Remain mapped but invisible until the chord is released. Unmapping
         # would release X's active grab and let autorepeat reach sxhkd/apps.
         window.set_opacity(0)
@@ -664,10 +709,10 @@ def run(args, x, items, handoff=None, cache=None, control=None, warmup=False):
                     continue
                 key_down.add(sym)
                 if sym == 0xff1b:
-                    finish()
+                    refilter('') if query else finish()
                 elif sym in (0xff0d, 0xff8d):
                     finish(selection)
-                elif ord('0') <= sym <= ord('9'):
+                elif ord('0') <= sym <= ord('9') and not query:
                     slot = (sym - ord('1')) % 10
                     if slot < len(page_indices()):
                         choose(page * PAGE_SIZE + slot)
@@ -677,6 +722,8 @@ def run(args, x, items, handoff=None, cache=None, control=None, warmup=False):
                         choose((selection + step) % len(items) if selection is not None else (0 if step == 1 else len(items) - 1))
                 elif sym in (0xff55, 0xff56):
                     turn_page(-1 if sym == 0xff55 else 1)
+                else:
+                    refilter(apply_key(query, sym))
                 area.queue_draw()
             elif ev.type == 3:
                 key_down.discard(x.lib.XLookupKeysym(C.byref(ev.key), 0))

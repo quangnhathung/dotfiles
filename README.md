@@ -278,6 +278,7 @@ title and workspace; hover to see the lift effect and the full title below the r
 The list is ordered by most recent use, with the current window last. The
 previously used window is preselected. The menu stays open after you release the
 keys; press **Alt + Tab** again to cancel and close without switching.
+**Search:** just start typing. A search box above the ring filters windows by title, application and workspace (accent-insensitive, so `tep` finds `Tệp`; plain keys only, since the input method is not active while the menu holds the keyboard). **Backspace** deletes, **Escape** clears the text first and closes on the second press. With text in the box, digits are typed instead of selecting slices.
 The pointer stays where it is and only overrides the selection once you move it.
 Hover the center or outside the ring to deselect; **Escape** or right-click
 cancels and restores focus.
