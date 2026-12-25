@@ -2,6 +2,7 @@
 import math
 from pathlib import Path
 import runpy
+import tempfile
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
@@ -52,6 +53,16 @@ class RadialWindowTests(unittest.TestCase):
         self.assertEqual([item.id for item in filtered], [103, 101])
         self.assertEqual(MODULE['filter_window_items'](items), items)
 
+    def test_windows_tucked_in_the_bubble_are_left_out(self):
+        item = MODULE['WindowItem']
+        items = [item(1, 'A', 'a', 'kept', 'I', True), item(2, 'A', 'a', 'opened', 'I', False),
+                 item(3, 'A', 'a', 'hidden by hand', 'I', True)]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'window-bubble.json'
+            self.assertEqual(MODULE['without_bubbled'](items, path), items)
+            path.write_text('{"slots": [{"id": 1}, {"id": 2}]}')
+            self.assertEqual([i.id for i in MODULE['without_bubbled'](items, path)], [2, 3])
+
     def test_title_unicode_escaping_and_fallback(self):
         item = MODULE['WindowItem'](1, 'Code', 'code', 'Code', 'I', False)
         with patch.object(MODULE['subprocess'], 'run', return_value=SimpleNamespace(
@@ -77,6 +88,21 @@ class RadialWindowTests(unittest.TestCase):
             self.assertTrue(MODULE['focus_window'](123))
             self.assertEqual(run.call_args_list[1].args[0], ['bspc', 'node', '0x7b', '-g', 'hidden=off'])
             self.assertEqual(run.call_args_list[2].args[0], ['bspc', 'node', '0x7b', '-f'])
+
+
+    def test_search_keys_and_filter(self):
+        apply_key, search = MODULE['apply_key'], MODULE['search_windows']
+        self.assertEqual(apply_key('', 0x20), '')          # no leading space
+        self.assertEqual(apply_key('te', ord('p')), 'tep')
+        self.assertEqual(apply_key('te', 0xff08), 't')
+        self.assertEqual(apply_key('', 0xff08), '')
+        self.assertEqual(apply_key('a', 0xff52), 'a')      # arrows are not text
+        item = MODULE['WindowItem']
+        items = [item(1, 'Code', 'code', 'main.py', '1', False), item(2, 'Firefox', 'f', 'Tệp mới', '2', False),
+                 item(3, 'Alacritty', 'a', 'tep log', '3', False)]
+        self.assertEqual([i.id for i in search(items, '')], [1, 2, 3])
+        self.assertEqual([i.id for i in search(items, 'tep')], [2, 3])   # accent-insensitive; ties keep recent-first order
+        self.assertEqual(search(items, 'zzz'), [])
 
 
 if __name__ == '__main__':

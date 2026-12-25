@@ -36,6 +36,21 @@ class DynamicIslandTests(unittest.TestCase):
             value, vel, _done = step(value, vel, 1.0, 1 / 60)
             self.assertLessEqual(value, 1.003)
 
+    def test_notification_app_matches_window_class(self):
+        match = MODULE['app_matches']
+        self.assertTrue(match('Google Chrome', 'Google-chrome'))
+        self.assertTrue(match('Telegram Desktop', 'TelegramDesktop'))
+        self.assertFalse(match('Google Chrome', 'Alacritty'))
+        self.assertFalse(match('', 'Alacritty'))
+
+    def test_glow_colour_priority(self):
+        glow, colors = MODULE['glow_color'], MODULE['GLOW_COLORS']
+        self.assertIsNone(glow(False, False, False, False))
+        self.assertEqual(glow(False, False, False, True), colors['music'])
+        self.assertEqual(glow(False, False, True, True), colors['timer'])
+        self.assertEqual(glow(False, True, True, True), colors['note'])
+        self.assertEqual(glow(True, True, True, True), colors['rec'])
+
     def test_spring_step_converges_smoothly(self):
         step = MODULE['spring_step']
         val, vel, done = 0.0, 0.0, False

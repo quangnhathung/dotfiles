@@ -33,6 +33,9 @@ bspc rule -a '*:*:IslandCat:*' manage=off state=floating layer=above
 # Warm the radial switcher once; Alt+Tab only sends a local toggle request.
 ~/.local/bin/radial-menu-toggle --start &
 
+# Window bubble: Super + drag a window into it to keep it at hand on every workspace.
+~/.local/bin/window-bubble --daemon >/dev/null 2>&1 &
+
 # Fix lỗi trỏ chuột biến thành dấu X đen trên nền desktop trống
 xsetroot -cursor_name left_ptr &
 
@@ -86,7 +89,10 @@ bspc config split_ratio          0.65
 bspc config borderless_monocle   true
 bspc config gapless_monocle      true
 bspc config focus_follows_pointer true   # Chuột chỉ vào đâu, tự động focus vào đó (rất tiện khi code)
-bspc config pointer_modifier     mod4    # Giữ phím Super (Mod4) + chuột trái để kéo cửa sổ đang float
+bspc config pointer_modifier     mod4    # Giữ Super + chuột để kéo/đổi kích thước cửa sổ
+bspc config pointer_action1      move          # Super + chuột trái: kéo cửa sổ (float: di chuyển, tiled: đổi chỗ)
+bspc config pointer_action2      resize_side   # Super + chuột giữa: kéo cạnh để đổi tỉ lệ chia
+bspc config pointer_action3      resize_corner # Super + chuột phải: kéo góc để đổi kích thước
 bspc config single_monocle 	 true
 
 # =========================================================

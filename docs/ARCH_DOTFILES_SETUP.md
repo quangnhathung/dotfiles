@@ -79,7 +79,7 @@ Do not restore sockets/PIDs/logs in `/run/user/...` or `/tmp`, old Fcitx D-Bus d
 | --- | --- | --- |
 | `bspwm` | `~/.config/bspwm` | Workspaces (I–IX), window rules (`DynamicIsland`, `WheelLauncher`, `KewUI`, `mpv`...) and desktop autostart |
 | `sxhkd` | `~/.config/sxhkd` | Hotkeys (`Super + Space`, `Super + I`, `Super + R`, `Super + M`, `Alt + Tab`, `Super + /`...); needs the scripts in `local` |
-| `local` | `~/.local/bin` | **Dynamic Island** (with its cat, `island_cat.py`), **wheel-launcher**, **kew-ui**, **radial menu**, shortcut list (`keys-help`), wallpaper, volume, brightness, powermenu, Chrome picker |
+| `local` | `~/.local/bin` | **Dynamic Island** (with its cat, `island_cat.py`), **wheel-launcher**, **window-bubble**, **kew-ui**, **radial menu**, shortcut list (`keys-help`), wallpaper, volume, brightness, powermenu, Chrome picker |
 | `alacritty` | `~/.config/alacritty` | Terminal opened with `Super + Enter` |
 | `rofi` | `~/.config/rofi` | Launcher (`Super + Shift + Space`), shortcut list, recording and timer menus, power menu, clipboard |
 | `picom` | `~/.config/picom` | Blur, opacity, animation (`picom-ftlabs-git`) + exclusion rules for `DynamicIsland`/`WheelLauncher`/`RadialMenu` |
@@ -417,6 +417,7 @@ chmod +x "$repo_root/bspwm/.config/bspwm/bspwmrc"
 chmod +x "$repo_root/local/.local/bin/dynamic-island" \
   "$repo_root/local/.local/bin/dynamic-island-toggle" \
   "$repo_root/local/.local/bin/wheel-launcher" \
+  "$repo_root/local/.local/bin/window-bubble" \
   "$repo_root/local/.local/bin/keys-help" \
   "$repo_root/local/.local/bin/kew-ui" \
   "$repo_root/local/.local/bin/radial-menu" \
@@ -528,6 +529,7 @@ When you change only one component in a running session, use its own command:
 | --- | --- | --- |
 | Dynamic Island | `dynamic-island-toggle --stop && dynamic-island-toggle --start` | Use the `~/.local/bin/...` path if it is not in `PATH` |
 | Half-wheel launcher | `pkill -u "$(id -u)" -f 'wheel-launcher --daemon'`, then `~/.local/bin/wheel-launcher --daemon &` | X11 session |
+| Window bubble | `window-bubble --stop`, then `~/.local/bin/window-bubble --daemon &` | X11 session; kept windows return to the current workspace |
 | Background kew | `kew-ui --stop && kew-ui --start-paused` | Restarts the `kew` tmux session, paused |
 | sxhkd | `pkill -USR1 -u "$(id -u)" -x sxhkd` | Daemon running |
 | Picom fork | `pkill -USR1 -u "$(id -u)" -x picom` | The process is running with this config; check the diagnostics first |
@@ -574,6 +576,7 @@ Expected results: X11 has `DISPLAY`, `bspwm` lists **I to IX**, the notification
 | Rofi | `Super + Shift + Space` | Rofi appears with its theme and background image |
 | Shortcut list | `Super + /` | A searchable list of hotkeys appears |
 | Window switcher | `Alt + Tab` | The radial menu appears quickly, a window can be selected, input and focus return afterwards |
+| Window bubble | `Super` + drag a window onto the bubble, click it, then click outside | The window is tucked away, opens beside the bubble, and is tucked away again |
 | Workspace | `Super + 1…9` | Switches to the right workspace |
 | Close window | `Super + W` (`Super + Shift + W` to kill) | Closes a test window |
 | Notifications | `notify-send -i dialog-information 'Vietnamese test: tiếng Việt' 'Notification after restore'` | Appears on Dynamic Island with all diacritics |

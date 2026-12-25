@@ -8,7 +8,9 @@ import re
 import subprocess
 import sys
 import time
-import unicodedata
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # search_match lives next to this file
+from search_match import fold, match_rank  # noqa: E402,F401
 
 TITLE = 'WheelLauncher'
 HISTORY = Path(os.environ.get('XDG_CACHE_HOME', Path.home() / '.cache')) / 'wheel-launcher.json'
@@ -16,25 +18,6 @@ HISTORY = Path(os.environ.get('XDG_CACHE_HOME', Path.home() / '.cache')) / 'whee
 STEP = math.radians(30)          # three steps each way make a true half circle
 RADIUS = 180
 ICON_RADII = (34, 25, 21, 17)    # selected, then outward
-
-
-def fold(text):
-    """Lower-case and drop Vietnamese accents so 'tep' finds 'Tệp'."""
-    text = unicodedata.normalize('NFD', text.casefold().replace('đ', 'd'))
-    return ''.join(c for c in text if not unicodedata.combining(c))
-
-
-def match_rank(name, query):
-    """0 prefix, 1 word start, 2 substring, 3 letters in order, None no match."""
-    name, query = fold(name), fold(query.strip())
-    if name.startswith(query):
-        return 0
-    if any(word.startswith(query) for word in name.split()):
-        return 1
-    if query in name:
-        return 2
-    letters = iter(name)
-    return 3 if all(c in letters for c in query.replace(' ', '')) else None
 
 
 def filter_apps(names, query, counts):

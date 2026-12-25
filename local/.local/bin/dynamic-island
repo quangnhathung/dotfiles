@@ -124,6 +124,18 @@ def spring_step(value, velocity, target, dt, stiffness=SPRING_STIFFNESS, damping
     return value, velocity, False
 
 
+GLOW_COLORS = {'rec': (0.651, 0.890, 0.631), 'note': (0.976, 0.886, 0.686),
+               'timer': (0.537, 0.706, 0.980), 'music': (0.796, 0.651, 0.969)}
+
+
+def glow_color(recording, notifying, timer, music):
+    """Rim colour for the busiest state (recording > notification > timer > music), or None when idle."""
+    for on, name in ((recording, 'rec'), (notifying, 'note'), (timer, 'timer'), (music, 'music')):
+        if on:
+            return GLOW_COLORS[name]
+    return None
+
+
 def draw_notch_path(cr, x, y, w, h, radius=18.0):
     """Draw a top-flush notch rectangle with rounded bottom corners at float coordinates."""
     r = max(0.0, min(radius, w / 2.0, h))
@@ -395,6 +407,27 @@ def probe_volume():
         return None, False
 
 
+def app_matches(app, wm_class):
+    """'Google Chrome' matches the window class 'Google-chrome' (case and punctuation ignored)."""
+    a, c = (re.sub(r'[^a-z0-9]', '', s.lower()) for s in (app, wm_class))
+    return bool(a and c and (a in c or c in a))
+
+
+def focus_app_window(app):
+    """Raise the first window whose WM_CLASS matches the app name, switching workspace if needed."""
+    try:
+        for wid in subprocess.check_output(['bspc', 'query', '-N', '-n', '.window'], text=True, timeout=1).split():
+            out = subprocess.check_output(['xprop', '-id', wid, 'WM_CLASS'], text=True,
+                                          stderr=subprocess.DEVNULL, timeout=0.4)
+            if any(app_matches(app, name) for name in re.findall(r'"([^"]*)"', out)):
+                subprocess.run(['bspc', 'node', wid, '-g', 'hidden=off'], check=False)
+                subprocess.run(['bspc', 'node', wid, '-f'], check=False)
+                return True
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return False
+
+
 def format_window_context(class_name, instance_name, title):
     """Build a concise label from WM class/instance/title (handles VS Code files & Chrome clones)."""
     cls = (class_name or '').strip()
@@ -578,6 +611,15 @@ def add_to_tray(tray, paths, limit=TRAY_MAX):
     return new[:limit], max(0, len(new) - limit)
 
 
+def bubble_enabled():
+    """Whether window-bubble takes new windows (its own saved setting, on by default)."""
+    path = Path(os.environ.get('XDG_STATE_HOME', Path.home() / '.local/state')) / 'window-bubble.json'
+    try:
+        return bool(json.loads(path.read_text())['enabled'])
+    except (OSError, ValueError, KeyError, TypeError):
+        return True
+
+
 def text_items(text):
     """Dropped text -> [(kind, value)]: a list of URIs becomes files and links, the rest stays text."""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
@@ -738,6 +780,26 @@ button.ctrl-btn {
 button.ctrl-btn:hover {
     background-color: rgba(255, 255, 255, 0.16);
 }
+switch {
+    background-color: rgba(255, 255, 255, 0.16);
+    background-image: none;
+    border: 0;
+    outline: none;
+    border-radius: 999px;
+    min-height: 20px;
+}
+switch:checked {
+    background-color: #89B4FA;
+}
+switch > slider {
+    background-color: #F4F4F5;
+    border: 0;
+    box-shadow: none;
+    border-radius: 999px;
+    min-width: 16px;
+    min-height: 16px;
+    margin: 2px;
+}
 button.cam-on {
     background-color: rgba(166, 227, 161, 0.24);
     color: #A6E3A1;
@@ -779,6 +841,9 @@ class DynamicIsland:
         self.tick_id = None
         self.leave_timer = None
         self.enter_timer = None
+        self.glow_rgb, self.glow_level, self.glow_phase, self.glow_id = GLOW_COLORS['music'], 0.0, 0.0, None
+        self.glow_flags = {'rec': False, 'note': False, 'timer': False, 'music': False}
+        self.hovered = False  # the pointer has been over the open island (a command-opened one stays until then)
         self.poll_id = None
         self._probing = False
         self.cam_proc = None
@@ -791,6 +856,7 @@ class DynamicIsland:
         self.dnd = False
         self.waiting = 0
         self.latest = ''
+        self.latest_target = None  # (id, has default action, app) of the notification shown in the row
         self._last_id = 0
         self._popup = None
         self._bus = None
@@ -945,13 +1011,16 @@ class DynamicIsland:
         for w in (self.wifi_label, self.vol_label, self.bat_label, self.clock_label):
             right.append(w)
         top.set_end_widget(right)
-        self.inner.append(top)
+        # A crossfading stack swaps the top row for the OSD instead of popping it in.
+        self.top_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=180,
+                                   hhomogeneous=False, vhomogeneous=False)
+        self.top_stack.add_named(top, 'top')
+        self.inner.append(self.top_stack)
 
         # OSD takes the top row's place for volume/brightness keys and alerts.
         self.osd = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         self.osd.add_css_class('top-row')
         self.osd.set_halign(Gtk.Align.CENTER)
-        self.osd.set_visible(False)
         self.osd_icon = Gtk.Label()
         self.osd_icon.add_css_class('osd-label')
         self.osd_bar = Gtk.ProgressBar()
@@ -967,7 +1036,7 @@ class DynamicIsland:
         self.osd.add_controller(popup_click)
         for w in (self.cat.big, self.osd_icon, self.osd_bar, self.osd_text):
             self.osd.append(w)
-        self.inner.append(self.osd)
+        self.top_stack.add_named(self.osd, 'osd')
 
         # Bottom row (expanded 750x148: date, RAM, mic/record/capture controls)
         self.bottom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -1007,8 +1076,18 @@ class DynamicIsland:
         self.notif_label.set_hexpand(True)
         # Ellipsize by pixels: hidden rows still set the island's minimum width, and CJK is double-width.
         self.notif_label.set_ellipsize(Pango.EllipsizeMode.END)
+        self.notif_label.set_cursor_from_name('pointer')
+        click = Gtk.GestureClick()
+        click.connect('released', self._on_latest_click)
+        self.notif_label.add_controller(click)
         self.timer_btn = self._btn('󰔛  Timer', self.on_timer_button)
-        for w in (self.dnd_btn, self.notif_label, self.timer_btn):
+        bubble_label = Gtk.Label(label='Bubble')
+        bubble_label.add_css_class('stat-label')
+        self.bubble_switch = Gtk.Switch(active=bubble_enabled(), focusable=False, valign=Gtk.Align.CENTER)
+        self.bubble_switch.set_tooltip_text('Super + drag a window into the bubble')
+        self.bubble_switch.set_cursor_from_name('pointer')
+        self.bubble_switch.connect('notify::active', self.on_bubble_switch)
+        for w in (self.dnd_btn, self.notif_label, bubble_label, self.bubble_switch, self.timer_btn):
             self.tools_row.append(w)
         self.inner.append(self.tools_row)
 
@@ -1226,6 +1305,11 @@ class DynamicIsland:
             self.waiting = 0
         self._update_notifications()
 
+    def on_bubble_switch(self, switch, _param):
+        subprocess.Popen([str(Path(__file__).resolve().with_name('window-bubble')),
+                          '--on' if switch.get_active() else '--off'],
+                         start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     def _update_notifications(self):
         self.dnd_btn.set_label('󰂛' if self.dnd else '󰂚')
         if self.dnd:
@@ -1246,12 +1330,14 @@ class DynamicIsland:
             nid = self._last_id
         body = re.sub(r'<[^>]*>', '', body)
         self.latest = ' '.join(f'{app}: {summary} {body}'.split())
+        self.latest_target = (nid, 'default' in actions, app) if app != 'DynamicIsland' else None
         if self.dnd and not urgent:
             self.waiting += 1
         else:
             text = ' '.join(f'{summary} · {body}'.split()).strip(' ·') or app
-            self.peek('󰂚', truncate_text(text, 64), ms=8000 if urgent else 4000, urgent=urgent)
+            self.peek('󰂚', truncate_text(text, 64), ms=8000 if urgent else 3000, urgent=urgent)
             self._popup = (nid, 'default' in actions)
+            self._set_glow(note=True)
         self._update_notifications()
         return nid
 
@@ -1264,6 +1350,15 @@ class DynamicIsland:
         if self._popup:
             nid, self._popup = self._popup[0], None
             self._emit('NotificationClosed', '(uu)', nid, reason)
+
+    def _on_latest_click(self, *_args):
+        """Open what the notification in the row is about: its own default action, else its app's window."""
+        if not self.latest_target:
+            return
+        nid, clickable, app = self.latest_target
+        if clickable:
+            self._emit('ActionInvoked', '(us)', nid, 'default')
+        threading.Thread(target=focus_app_window, args=(app,), daemon=True).start()
 
     def _on_popup_click(self, *_args):
         if not self._popup:
@@ -1336,11 +1431,12 @@ class DynamicIsland:
             if left <= 0:
                 self.timer_end = left = None
                 done = f'Time is up · {self.timer_minutes} min'
-                self.latest = done
+                self.latest, self.latest_target = done, None
                 self._close_popup(2)
                 self._update_notifications()
                 self.peek('󰔛', done, ms=5000, urgent=True)
                 self._cat_popup('wake', 5000)
+        self._set_glow(timer=self.timer_end is not None)
         text = '' if left is None else format_elapsed(math.ceil(left))
         self.timer_pill.set_visible(left is not None)
         if self.cat:
@@ -1397,14 +1493,14 @@ class DynamicIsland:
                 label.add_css_class('stat-low')
             else:
                 label.remove_css_class('stat-low')
-        self.top.set_visible(False)
-        self.osd.set_visible(True)
+        self.top_stack.set_visible_child_name('osd')
         if self._osd_timer is not None:
             GLib.source_remove(self._osd_timer)
         self._osd_timer = GLib.timeout_add(ms, self._end_peek)
 
     def _end_peek(self):
         self._osd_timer = None
+        self._set_glow(note=False)
         self._close_popup(1)
         if not self._peeking:
             self._show_top()
@@ -1420,8 +1516,7 @@ class DynamicIsland:
         if self._osd_timer is not None:
             GLib.source_remove(self._osd_timer)
             self._osd_timer = None
-        self.osd.set_visible(False)
-        self.top.set_visible(True)
+        self.top_stack.set_visible_child_name('top')
         if self.cat:
             self.cat.big.set_visible(False)
 
@@ -1719,7 +1814,7 @@ class DynamicIsland:
             return True
         if self.visible:
             self.raise_window()
-            if self.expanded and not self.hover.contains_pointer():
+            if self.expanded and self.hovered and not self.hover.contains_pointer():
                 self.on_leave()  # safety net: a missed leave event must not leave the island open
         now = time.localtime()
         self.clock_label.set_text(time.strftime('%H:%M', now))
@@ -1834,6 +1929,7 @@ class DynamicIsland:
 
         self.kew_wave.set_visible(kew_playing)
         self.wave.set_active(kew_playing and self.visible)
+        self._set_glow(rec=rec_active, music=kew_playing)
         self.cat.music = kew_playing
         self.cat.recording = rec_active
         self.cat.set_active(self.visible)
@@ -1876,6 +1972,7 @@ class DynamicIsland:
         return False
 
     def on_enter(self, *_args):
+        self.hovered = self.expanded or self.hovered
         if self.leave_timer is not None:
             GLib.source_remove(self.leave_timer)
             self.leave_timer = None
@@ -1957,6 +2054,30 @@ class DynamicIsland:
         x, _y, w, h = island_rect(self.canvas_w, 1.0 if expanded_hit else 0.0, 1.0, expanded_h=exp_h)
         surface.set_input_region(cairo.Region(cairo.RectangleInt(x, 0, w, h)))
 
+    def _set_glow(self, rec=None, note=None, timer=None, music=None):
+        """Update the state flags and run the rim animation only while it has something to show."""
+        for key, value in (('rec', rec), ('note', note), ('timer', timer), ('music', music)):
+            if value is not None:
+                self.glow_flags[key] = bool(value)
+        if self.glow_id is None and self.visible:
+            self._glow_clock = time.monotonic()
+            self.glow_id = GLib.timeout_add(33, self._glow_tick)
+
+    def _glow_tick(self):
+        now = time.monotonic()
+        dt, self._glow_clock = now - self._glow_clock, now
+        color = glow_color(*(self.glow_flags[k] for k in ('rec', 'note', 'timer', 'music')))
+        if color:
+            mix = 1 - math.exp(-dt / 0.12)  # about 0.3 s to settle on a new colour
+            self.glow_rgb = tuple(a + (b - a) * mix for a, b in zip(self.glow_rgb, color))
+        self.glow_level = max(0.0, min(1.0, self.glow_level + (dt / 0.3 if color else -dt / 0.3)))
+        self.glow_phase += dt
+        self.backdrop.queue_draw()
+        if not self.visible or (color is None and self.glow_level <= 0.0):
+            self.glow_id = None
+            return False
+        return True
+
     def _draw_backdrop(self, _area, cr, _width, _height):
         e = max(0.0, min(1.0, self.expand_progress))
         s = max(0.0, min(1.0, self.show_progress))
@@ -1974,6 +2095,26 @@ class DynamicIsland:
         cr.set_source_rgba(1.0, 1.0, 1.0, 0.09)
         cr.set_line_width(1.0)
         cr.stroke()
+        glow = self.glow_level * (0.7 + 0.3 * math.sin(self.glow_phase * math.tau / 2.5))  # breathing
+        if glow > 0.01:
+            r, g, b = self.glow_rgb
+            cr.save()
+            draw_notch_path(cr, x, y, w, h, 18.0)
+            cr.clip()  # the halo stays inside the island
+            rad = min(18.0, w / 2.0, h)
+            cr.new_path()  # left, bottom and right sides only: the top edge stays uncoloured
+            cr.move_to(x + w, y)
+            cr.line_to(x + w, y + h - rad)
+            cr.arc(x + w - rad, y + h - rad, rad, 0.0, math.pi / 2)
+            cr.line_to(x + rad, y + h)
+            cr.arc(x + rad, y + h - rad, rad, math.pi / 2, math.pi)
+            cr.line_to(x, y)
+            for width, alpha in ((12, 0.07), (7, 0.11), (3.5, 0.18), (1.5, 0.09 + 0.8 * glow)):
+                cr.set_source_rgba(r, g, b, alpha * glow if width > 2 else alpha)
+                cr.set_line_width(width)
+                cr.stroke_preserve()
+            cr.new_path()
+            cr.restore()
 
     def layout_island(self):
         self.backdrop.queue_draw()
@@ -2053,6 +2194,7 @@ class DynamicIsland:
         if self.visible:
             self.expanded = False
             self._show_top()
+            self._set_glow()
             self.refresh_status(force=True)
             self.update_input_region(False)
             self.animate(target_show=1.0, target_expand=0.0, target_media=1.0 if self.media_active else 0.0)
@@ -2067,6 +2209,7 @@ class DynamicIsland:
         if not self.visible:
             return
         self.expanded = bool(expand)
+        self.hovered = self.hovered and self.expanded
         if self.expanded:
             self.refresh_status(force=True)
         self.animate(
