@@ -2,6 +2,7 @@
 import math
 from pathlib import Path
 import runpy
+import tempfile
 import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
@@ -51,6 +52,16 @@ class RadialWindowTests(unittest.TestCase):
         filtered = MODULE['filter_window_items'](items, {101, 103})
         self.assertEqual([item.id for item in filtered], [103, 101])
         self.assertEqual(MODULE['filter_window_items'](items), items)
+
+    def test_windows_tucked_in_the_bubble_are_left_out(self):
+        item = MODULE['WindowItem']
+        items = [item(1, 'A', 'a', 'kept', 'I', True), item(2, 'A', 'a', 'opened', 'I', False),
+                 item(3, 'A', 'a', 'hidden by hand', 'I', True)]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'window-bubble.json'
+            self.assertEqual(MODULE['without_bubbled'](items, path), items)
+            path.write_text('{"slots": [{"id": 1}, {"id": 2}]}')
+            self.assertEqual([i.id for i in MODULE['without_bubbled'](items, path)], [2, 3])
 
     def test_title_unicode_escaping_and_fallback(self):
         item = MODULE['WindowItem'](1, 'Code', 'code', 'Code', 'I', False)

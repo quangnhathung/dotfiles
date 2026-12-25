@@ -100,6 +100,15 @@ def search_windows(items, query):
     return [i for rank, _n, i in sorted(r for r in ranked if r[0] is not None and r[0] < 3)]
 
 
+def without_bubbled(items, path):
+    """Drop windows tucked away in window-bubble; an opened one is visible and stays."""
+    try:
+        kept = {slot['id'] for slot in json.loads(path.read_text())['slots']}
+    except (OSError, ValueError, KeyError, TypeError):
+        return items
+    return [item for item in items if not (item.hidden and item.id in kept)]
+
+
 def filter_window_items(items, allowed_ids=None):
     if allowed_ids is None:
         return items
@@ -112,6 +121,7 @@ def snapshot_windows(allowed_ids=None):
     state = json.loads(subprocess.check_output(['bspc', 'wm', '-d'], text=True, timeout=2))
     items, current = ordered_windows(state)
     items = filter_window_items(items, allowed_ids)
+    items = without_bubbled(items, Path(os.environ.get('XDG_RUNTIME_DIR', '/tmp')) / 'window-bubble.json')
     return [replace(item, title=window_title(item)) for item in items], current
 
 
