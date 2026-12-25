@@ -32,25 +32,25 @@ This is my personal **Arch Linux** setup, built around the **bspwm** window mana
 
 Main components:
 
-| Component               | Description |
-| ----------------------- | ----------- |
-| **bspwm**               | Light, fast tiling window manager |
-| **sxhkd**               | Hotkey daemon |
+| Component               | Description                                                                                                                                          |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **bspwm**               | Light, fast tiling window manager                                                                                                                    |
+| **sxhkd**               | Hotkey daemon                                                                                                                                        |
 | **Dynamic Island**      | Black GTK4/X11 notch (`#0B0B10`) on the top edge: spring expand on hover, notification server, screen recording, webcam capture, `kew` music control |
-| **Half-wheel Launcher** | GTK4 application launcher on the right edge (`Super + Space`) |
-| **Radial Menu**         | GTK4/X11 circular window switcher (`Alt + Tab`) |
-| **Kew + kew-ui**        | Music player running in the background in `tmux`, with a floating track picker (`Super + M`) |
-| **Rofi**                | Secondary app launcher, shortcut list, recording and timer menus, clipboard, power menu |
-| **Alacritty**           | GPU-accelerated terminal emulator |
-| **Picom**               | Compositor (`picom-ftlabs-git`, blur and zoom animations) |
-| **i3lock + xss-lock**   | Screen lock, including before suspend |
-| **udiskie**             | USB auto-mounting |
-| **Dunst**               | Notification daemon, **currently disabled** (the Dynamic Island serves notifications) |
-| **Fastfetch**           | System information |
-| **btop**                | Resource monitor |
-| **mpv**                 | Media player and webcam preview |
-| **tmux**                | Terminal multiplexer |
-| **Polybar / Mac Dock**  | Original configuration kept, but **disabled by default** in `bspwmrc`/`sxhkdrc` |
+| **Half-wheel Launcher** | GTK4 application launcher on the right edge (`Super + Space`)                                                                                        |
+| **Radial Menu**         | GTK4/X11 circular window switcher (`Alt + Tab`)                                                                                                      |
+| **Kew + kew-ui**        | Music player running in the background in `tmux`, with a floating track picker (`Super + M`)                                                         |
+| **Rofi**                | Secondary app launcher, shortcut list, recording and timer menus, clipboard, power menu                                                              |
+| **Alacritty**           | GPU-accelerated terminal emulator                                                                                                                    |
+| **Picom**               | Compositor (`picom-ftlabs-git`, blur and zoom animations)                                                                                            |
+| **i3lock + xss-lock**   | Screen lock, including before suspend                                                                                                                |
+| **udiskie**             | USB auto-mounting                                                                                                                                    |
+| **Dunst**               | Notification daemon, **currently disabled** (the Dynamic Island serves notifications)                                                                |
+| **Fastfetch**           | System information                                                                                                                                   |
+| **btop**                | Resource monitor                                                                                                                                     |
+| **mpv**                 | Media player and webcam preview                                                                                                                      |
+| **tmux**                | Terminal multiplexer                                                                                                                                 |
+| **Polybar / Mac Dock**  | Original configuration kept, but **disabled by default** in `bspwmrc`/`sxhkdrc`                                                                      |
 
 ---
 
@@ -60,22 +60,22 @@ Main components:
 
 <img src="docs/images/desktop.jpg" width="100%" alt="Desktop with the Dynamic Island"/>
 
-| Half-wheel Launcher (`Super + Space`) | Radial Window Switcher (`Alt + Tab`) |
-| --- | --- |
+| Half-wheel Launcher (`Super + Space`)                                        | Radial Window Switcher (`Alt + Tab`)                                          |
+| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
 | <img src="docs/images/launcher.jpg" width="100%" alt="Half-wheel Launcher"/> | <img src="docs/images/radial.jpg" width="100%" alt="Radial Window Switcher"/> |
 
-| Expanded Dynamic Island (music + file tray) | Terminal (Alacritty + Fastfetch) |
-| --- | --- |
+| Expanded Dynamic Island (music + file tray)                                                                              | Terminal (Alacritty + Fastfetch)                                                 |
+| ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
 | <img src="docs/images/island-expanded.jpg" width="100%" alt="Expanded Dynamic Island with the music row and file tray"/> | <img src="docs/images/terminal.jpg" width="100%" alt="Alacritty and Fastfetch"/> |
 
 ### Dynamic Island states
 
-| Sound wave + held file count | Volume / brightness |
-| --- | --- |
+| Sound wave + held file count                                                                | Volume / brightness                                                   |
+| ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | <img src="docs/images/island-music.jpg" width="100%" alt="Sound wave and file tray count"/> | <img src="docs/images/island-osd.jpg" width="100%" alt="Volume OSD"/> |
 
-| Timer | Notification |
-| --- | --- |
+| Timer                                                                        | Notification                                                                             |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | <img src="docs/images/island-timer.jpg" width="100%" alt="Timer countdown"/> | <img src="docs/images/island-notify.jpg" width="100%" alt="Notification on the island"/> |
 
 ### The island cat
@@ -84,12 +84,12 @@ Main components:
 
 ### Rofi menus
 
-| Launcher (`Super + Shift + Space`) | Shortcut list (`Super + /`) |
-| --- | --- |
+| Launcher (`Super + Shift + Space`)                             | Shortcut list (`Super + /`)                                             |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | <img src="docs/images/rofi.jpg" width="100%" alt="Rofi drun"/> | <img src="docs/images/keys-help.jpg" width="100%" alt="Shortcut list"/> |
 
-| Screen recording | Timer |
-| --- | --- |
+| Screen recording                                                                  | Timer                                                                 |
+| --------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | <img src="docs/images/menu-record.jpg" width="100%" alt="Screen recording menu"/> | <img src="docs/images/menu-timer.jpg" width="100%" alt="Timer menu"/> |
 
 ---
@@ -140,25 +140,25 @@ Main components:
 
 ### Details
 
-| Directory    | Contents |
-| ------------ | -------- |
-| `alacritty/` | Terminal config: 0.85 opacity, padding, Catppuccin Mocha palette |
-| `bash/`      | `.bashrc` with aliases, NVM, PS1 colors |
-| `bspwm/`     | `bspwmrc`: 9 workspaces, 3px gaps, 1px border, rules for `DynamicIsland`/`KewUI`, background service autostart |
-| `btop/`      | btop config: truecolor, CPU/Mem/Net/Proc panels |
-| `dunst/`     | Dunst (disabled): Mocha glass, top-right, 360px wide, 16px radius, Noto Sans 11 |
-| `fastfetch/` | System information display |
-| `fcitx5/`    | Unikey Vietnamese input, Shift/Ctrl+Shift triggers |
-| `kew/`       | Music player: `~/Musics` path, visualizer, notifications |
+| Directory    | Contents                                                                                                                                                        |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `alacritty/` | Terminal config: 0.85 opacity, padding, Catppuccin Mocha palette                                                                                                |
+| `bash/`      | `.bashrc` with aliases, NVM, PS1 colors                                                                                                                         |
+| `bspwm/`     | `bspwmrc`: 9 workspaces, 3px gaps, 1px border, rules for `DynamicIsland`/`KewUI`, background service autostart                                                  |
+| `btop/`      | btop config: truecolor, CPU/Mem/Net/Proc panels                                                                                                                 |
+| `dunst/`     | Dunst (disabled): Mocha glass, top-right, 360px wide, 16px radius, Noto Sans 11                                                                                 |
+| `fastfetch/` | System information display                                                                                                                                      |
+| `fcitx5/`    | Unikey Vietnamese input, Shift/Ctrl+Shift triggers                                                                                                              |
+| `kew/`       | Music player: `~/Musics` path, visualizer, notifications                                                                                                        |
 | `local/`     | `dynamic-island`, `dynamic-island-toggle`, `island_cat.py`, `wheel-launcher`, `keys-help`, `kew-ui`, `radial-menu`, `mac-dock`, `volume.sh`, `brightness.sh`... |
-| `mac-dock/`  | macOS-style GTK4/X11 dock (config kept; autostart and hotkey disabled) |
-| `mpv/`       | mpv: vaapi hardware decoding, gpu-hq profile, Catppuccin OSD |
-| `picom/`     | Picom: glx backend, shadows, zoom animation, 13px corner radius, excludes `DynamicIsland`/`RadialMenu` |
-| `polybar/`   | Polybar: Mocha Glass island (config kept; autostart and hotkey disabled) |
-| `rofi/`      | 4 configs: app launcher (`config.rasi`), powermenu, greenclip, chrome-menu |
-| `sxhkd/`     | All hotkeys: `Super + I`, `Super + R`, `Super + M`, `Alt + Tab`, window movement, media keys |
-| `tmux/`      | tmux: `Ctrl + a` prefix, Catppuccin Mocha theme, resurrect, continuum |
-| `tests/`     | Unit tests using Python's standard `unittest` (`/usr/bin/python -B -m unittest discover -s tests -v`) |
+| `mac-dock/`  | macOS-style GTK4/X11 dock (config kept; autostart and hotkey disabled)                                                                                          |
+| `mpv/`       | mpv: vaapi hardware decoding, gpu-hq profile, Catppuccin OSD                                                                                                    |
+| `picom/`     | Picom: glx backend, shadows, zoom animation, 13px corner radius, excludes `DynamicIsland`/`RadialMenu`                                                          |
+| `polybar/`   | Polybar: Mocha Glass island (config kept; autostart and hotkey disabled)                                                                                        |
+| `rofi/`      | 4 configs: app launcher (`config.rasi`), powermenu, greenclip, chrome-menu                                                                                      |
+| `sxhkd/`     | All hotkeys: `Super + I`, `Super + R`, `Super + M`, `Alt + Tab`, window movement, media keys                                                                    |
+| `tmux/`      | tmux: `Ctrl + a` prefix, Catppuccin Mocha theme, resurrect, continuum                                                                                           |
+| `tests/`     | Unit tests using Python's standard `unittest` (`/usr/bin/python -B -m unittest discover -s tests -v`)                                                           |
 
 ---
 
@@ -180,19 +180,19 @@ The guide assumes a machine that already has Arch, networking, a sudo account an
 
 The full list and commands are in the [dependency section](docs/ARCH_DOTFILES_SETUP.md#dependency). Points to remember:
 
-| Component      | Package or requirement |
-| -------------- | ---------------------- |
-| Animation/blur | `picom-ftlabs-git` for the current config; install only one Picom variant |
+| Component      | Package or requirement                                                                                     |
+| -------------- | ---------------------------------------------------------------------------------------------------------- |
+| Animation/blur | `picom-ftlabs-git` for the current config; install only one Picom variant                                  |
 | Fonts          | `ttf-jetbrains-mono-nerd`, `ttf-nerd-fonts-symbols`, `noto-fonts`, `adwaita-fonts` from the official repos |
-| Radial menu    | System Python, `python-gobject`, `python-cairo`, `gtk4`, X11 and window tools |
-| Audio/Polybar  | PipeWire, `pipewire-pulse`, WirePlumber, `libpulse` |
-| Input method   | `fcitx5-unikey`, GTK/Qt modules and login session environment variables |
-| Clipboard      | `rofi-greenclip` from the AUR |
-| Screen lock    | `i3lock`, `xss-lock` (locks before suspend) |
-| USB            | `udiskie` (auto-mount, reported on the Dynamic Island) |
-| Kew            | `kew` package from Extra |
-| Screenshot     | `flameshot` package; `~/flameshot-13.3.AppImage` is used instead when present |
-| Tmux           | Install TPM separately before installing plugins |
+| Radial menu    | System Python, `python-gobject`, `python-cairo`, `gtk4`, X11 and window tools                              |
+| Audio/Polybar  | PipeWire, `pipewire-pulse`, WirePlumber, `libpulse`                                                        |
+| Input method   | `fcitx5-unikey`, GTK/Qt modules and login session environment variables                                    |
+| Clipboard      | `rofi-greenclip` from the AUR                                                                              |
+| Screen lock    | `i3lock`, `xss-lock` (locks before suspend)                                                                |
+| USB            | `udiskie` (auto-mount, reported on the Dynamic Island)                                                     |
+| Kew            | `kew` package from Extra                                                                                   |
+| Screenshot     | `flameshot` package; `~/flameshot-13.3.AppImage` is used instead when present                              |
+| Tmux           | Install TPM separately before installing plugins                                                           |
 
 ---
 
@@ -218,29 +218,29 @@ The system uses the **Catppuccin Mocha** palette; Dunst uses a frosted glass bac
 
 ### Catppuccin Mocha (Alacritty, Tmux, Rofi, Polybar, mpv)
 
-| Color      | Hex                                                             | Description                               |
-| --------- | --------------------------------------------------------------- | ----------------------------------- |
-| `#1e1e2e` | ![#1e1e2e](https://via.placeholder.com/15/1e1e2e/000000?text=+) | Background (base)                          |
-| `#cdd6f4` | ![#cdd6f4](https://via.placeholder.com/15/cdd6f4/000000?text=+) | Text                          |
-| `#89b4fa` | ![#89b4fa](https://via.placeholder.com/15/89b4fa/000000?text=+) | Main blue (accent)             |
-| `#f38ba8` | ![#f38ba8](https://via.placeholder.com/15/f38ba8/000000?text=+) | Red (urgent, power, error)      |
-| `#a6e3a1` | ![#a6e3a1](https://via.placeholder.com/15/a6e3a1/000000?text=+) | Green (tmux active, success)      |
-| `#f9e2af` | ![#f9e2af](https://via.placeholder.com/15/f9e2af/000000?text=+) | Yellow (tmux time)                    |
-| `#f5c2e7` | ![#f5c2e7](https://via.placeholder.com/15/f5c2e7/000000?text=+) | Pink (magenta)                      |
-| `#94e2d5` | ![#94e2d5](https://via.placeholder.com/15/94e2d5/000000?text=+) | Cyan                   |
-| `#bac2de` | ![#bac2de](https://via.placeholder.com/15/bac2de/000000?text=+) | Off-white                          |
+| Color     | Hex                                                             | Description                          |
+| --------- | --------------------------------------------------------------- | ------------------------------------ |
+| `#1e1e2e` | ![#1e1e2e](https://via.placeholder.com/15/1e1e2e/000000?text=+) | Background (base)                    |
+| `#cdd6f4` | ![#cdd6f4](https://via.placeholder.com/15/cdd6f4/000000?text=+) | Text                                 |
+| `#89b4fa` | ![#89b4fa](https://via.placeholder.com/15/89b4fa/000000?text=+) | Main blue (accent)                   |
+| `#f38ba8` | ![#f38ba8](https://via.placeholder.com/15/f38ba8/000000?text=+) | Red (urgent, power, error)           |
+| `#a6e3a1` | ![#a6e3a1](https://via.placeholder.com/15/a6e3a1/000000?text=+) | Green (tmux active, success)         |
+| `#f9e2af` | ![#f9e2af](https://via.placeholder.com/15/f9e2af/000000?text=+) | Yellow (tmux time)                   |
+| `#f5c2e7` | ![#f5c2e7](https://via.placeholder.com/15/f5c2e7/000000?text=+) | Pink (magenta)                       |
+| `#94e2d5` | ![#94e2d5](https://via.placeholder.com/15/94e2d5/000000?text=+) | Cyan                                 |
+| `#bac2de` | ![#bac2de](https://via.placeholder.com/15/bac2de/000000?text=+) | Off-white                            |
 | `#45475a` | ![#45475a](https://via.placeholder.com/15/45475a/000000?text=+) | Gray (black normal, border inactive) |
-| `#585b70` | ![#585b70](https://via.placeholder.com/15/585b70/000000?text=+) | Light gray (bright black)             |
-| `#6c7086` | ![#6c7086](https://via.placeholder.com/15/6c7086/000000?text=+) | Light gray (overlay, muted)           |
-| `#11111b` | ![#11111b](https://via.placeholder.com/15/11111b/000000?text=+) | Darkest background (crust)                |
-| `#121212` | ![#121212](https://via.placeholder.com/15/121212/000000?text=+) | Alacritty background                       |
+| `#585b70` | ![#585b70](https://via.placeholder.com/15/585b70/000000?text=+) | Light gray (bright black)            |
+| `#6c7086` | ![#6c7086](https://via.placeholder.com/15/6c7086/000000?text=+) | Light gray (overlay, muted)          |
+| `#11111b` | ![#11111b](https://via.placeholder.com/15/11111b/000000?text=+) | Darkest background (crust)           |
+| `#121212` | ![#121212](https://via.placeholder.com/15/121212/000000?text=+) | Alacritty background                 |
 
 ### Bspwm Borders
 
-| State   | Hex       | Description |
-| ------- | --------- | ----------- |
-| Focused | `#89B4FA` | Selected window |
-| Normal  | `#45475A` | Unselected window |
+| State   | Hex       | Description              |
+| ------- | --------- | ------------------------ |
+| Focused | `#89B4FA` | Selected window          |
+| Normal  | `#45475A` | Unselected window        |
 | Urgent  | `#F38BA8` | Window needing attention |
 
 ### Dunst (Mocha Glass)
@@ -335,95 +335,95 @@ background process. Background startup errors go to
 
 ### Windows (bspwm)
 
-| Keys | Action |
-| ---- | ------ |
-| `Super + Enter`                                  | Open terminal (Alacritty) |
-| `Super + Space`                                  | Toggle the half-wheel launcher |
+| Keys                                             | Action                                                                               |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| `Super + Enter`                                  | Open terminal (Alacritty)                                                            |
+| `Super + Space`                                  | Toggle the half-wheel launcher                                                       |
 | `Super + Left/Middle/Right drag`                 | Mouse: move or swap a window / resize by side (changes the split) / resize by corner |
-| `Super + Shift + Space`                          | Toggle the Rofi app launcher |
-| `Super + P`                                      | Power menu |
-| `Super + /`                                      | Shortcut list |
-| `Super + V`                                      | Clipboard history (Greenclip) |
-| `Super + I`                                      | Show/hide the Dynamic Island (hover to expand) |
-| `Super + R`                                      | Screen recording (Rofi menus for area and audio / stop) |
-| `Super + M`                                      | Toggle the floating `kew` window (music keeps playing in tmux) |
-| `Super + Shift + M`                              | Quit the background `kew` |
-| `Alt + Tab`                                      | Radial window switcher |
-| `Super + w`                                      | Close window |
-| `Super + Shift + w`                              | Kill window |
-| `Super + f`                                      | Fullscreen |
-| `Super + t`                                      | Tile |
-| `Super + s`                                      | Float |
-| `Super + KP_Left/KP_Down/KP_Up/KP_Right`         | Focus in a direction (keypad) |
-| `Super + Shift + KP_Left/KP_Down/KP_Up/KP_Right` | Swap windows in a direction (keypad) |
-| `Super + Ctrl + l`                               | Lock node |
-| `Super + Ctrl + x`                               | Sticky node |
-| `Super + Ctrl + p`                               | Private node |
-| `Super + Grave`                                  | Focus the previous window |
+| `Super + Shift + Space`                          | Toggle the Rofi app launcher                                                         |
+| `Super + P`                                      | Power menu                                                                           |
+| `Super + /`                                      | Shortcut list                                                                        |
+| `Super + V`                                      | Clipboard history (Greenclip)                                                        |
+| `Super + I`                                      | Show/hide the Dynamic Island (hover to expand)                                       |
+| `Super + R`                                      | Screen recording (Rofi menus for area and audio / stop)                              |
+| `Super + M`                                      | Toggle the floating `kew` window (music keeps playing in tmux)                       |
+| `Super + Shift + M`                              | Quit the background `kew`                                                            |
+| `Alt + Tab`                                      | Radial window switcher                                                               |
+| `Super + w`                                      | Close window                                                                         |
+| `Super + Shift + w`                              | Kill window                                                                          |
+| `Super + f`                                      | Fullscreen                                                                           |
+| `Super + t`                                      | Tile                                                                                 |
+| `Super + s`                                      | Float                                                                                |
+| `Super + KP_Left/KP_Down/KP_Up/KP_Right`         | Focus in a direction (keypad)                                                        |
+| `Super + Shift + KP_Left/KP_Down/KP_Up/KP_Right` | Swap windows in a direction (keypad)                                                 |
+| `Super + Ctrl + l`                               | Lock node                                                                            |
+| `Super + Ctrl + x`                               | Sticky node                                                                          |
+| `Super + Ctrl + p`                               | Private node                                                                         |
+| `Super + Grave`                                  | Focus the previous window                                                            |
 
 ### Workspaces
 
-| Keys | Action |
-| ---- | ------ |
-| `Super + 1-9`         | Go to workspace 1-9 |
+| Keys                  | Action                       |
+| --------------------- | ---------------------------- |
+| `Super + 1-9`         | Go to workspace 1-9          |
 | `Super + Shift + 1-9` | Send window to workspace 1-9 |
-| `Super + [/]`         | Previous/next workspace |
-| `Super + Tab`         | Last used workspace |
+| `Super + [/]`         | Previous/next workspace      |
+| `Super + Tab`         | Last used workspace          |
 
 ### Resize & Preselect
 
-| Keys | Action |
-| ---- | ------ |
-| `Super + Alt + Left/Down/Up/Right`   | Grow the window |
-| `Super + Ctrl + Left/Down/Up/Right`  | Shrink the window |
-| `Super + Shift + Left/Down/Up/Right` | Preselect split direction |
-| `Super + Ctrl + 1-9`                 | Preselect ratio 0.1-0.9 |
+| Keys                                 | Action                               |
+| ------------------------------------ | ------------------------------------ |
+| `Super + Alt + Left/Down/Up/Right`   | Grow the window                      |
+| `Super + Ctrl + Left/Down/Up/Right`  | Shrink the window                    |
+| `Super + Shift + Left/Down/Up/Right` | Preselect split direction            |
+| `Super + Ctrl + 1-9`                 | Preselect ratio 0.1-0.9              |
 | `Super + Ctrl + Space`               | Cancel preselection (current window) |
-| `Super + Ctrl + Shift + Space`       | Cancel all preselections |
+| `Super + Ctrl + Shift + Space`       | Cancel all preselections             |
 
 ### Media & Hardware
 
-| Keys | Action |
-| ---- | ------ |
-| `Super + Prior`         | Previous wallpaper |
-| `Super + Next`          | Next wallpaper |
-| `Super + Shift + Next`  | Random wallpaper |
-| `XF86MonBrightnessUp`   | Brightness up |
-| `XF86MonBrightnessDown` | Brightness down |
-| `XF86AudioRaiseVolume`  | Volume up |
-| `XF86AudioLowerVolume`  | Volume down |
-| `XF86AudioMute`         | Mute |
-| `XF86AudioMicMute`      | Mute microphone |
-| `Super + Print`         | Flameshot GUI |
-| `Print`                 | Select a region, save and copy |
-| `Shift + Print`         | Capture full screen, save and copy |
+| Keys                    | Action                               |
+| ----------------------- | ------------------------------------ |
+| `Super + Prior`         | Previous wallpaper                   |
+| `Super + Next`          | Next wallpaper                       |
+| `Super + Shift + Next`  | Random wallpaper                     |
+| `XF86MonBrightnessUp`   | Brightness up                        |
+| `XF86MonBrightnessDown` | Brightness down                      |
+| `XF86AudioRaiseVolume`  | Volume up                            |
+| `XF86AudioLowerVolume`  | Volume down                          |
+| `XF86AudioMute`         | Mute                                 |
+| `XF86AudioMicMute`      | Mute microphone                      |
+| `Super + Print`         | Flameshot GUI                        |
+| `Print`                 | Select a region, save and copy       |
+| `Shift + Print`         | Capture full screen, save and copy   |
 | `Ctrl + Shift + Print`  | Capture full screen to the clipboard |
 
 ### Bspwm & Sxhkd
 
-| Keys | Action |
-| ---- | ------ |
-| `Super + Alt + q` | Quit bspwm |
-| `Super + Alt + r` | Restart bspwm |
-| `Super + Escape`  | Reload sxhkd config |
-| `Super + D`       | *(Disabled)* Show/hide Mac Dock — uncomment in `sxhkdrc` to enable |
-| `Ctrl + b`        | *(Disabled)* Toggle Polybar — uncomment in `sxhkdrc` to enable |
+| Keys              | Action                                                             |
+| ----------------- | ------------------------------------------------------------------ |
+| `Super + Alt + q` | Quit bspwm                                                         |
+| `Super + Alt + r` | Restart bspwm                                                      |
+| `Super + Escape`  | Reload sxhkd config                                                |
+| `Super + D`       | _(Disabled)_ Show/hide Mac Dock — uncomment in `sxhkdrc` to enable |
+| `Ctrl + b`        | _(Disabled)_ Toggle Polybar — uncomment in `sxhkdrc` to enable     |
 
 ### Tmux
 
-| Keys | Action |
-| ---- | ------ |
+| Keys                | Action                         |
+| ------------------- | ------------------------------ |
 | `Ctrl + a` (Prefix) | Prefix key (instead of Ctrl+b) |
-| `Prefix + r`        | Reload tmux config |
+| `Prefix + r`        | Reload tmux config             |
 
 ### mpv
 
-| Keys | Action |
-| ---- | ------ |
-| `WHEEL_UP`   | Volume +2 |
-| `WHEEL_DOWN` | Volume -2 |
-| `f`          | Fullscreen |
-| `q`          | Quit |
+| Keys         | Action            |
+| ------------ | ----------------- |
+| `WHEEL_UP`   | Volume +2         |
+| `WHEEL_DOWN` | Volume -2         |
+| `f`          | Fullscreen        |
+| `q`          | Quit              |
 | `Left/Right` | Rewind/Forward 5s |
 
 ### Undoing the deployment
@@ -474,8 +474,8 @@ Controls brightness through `brightnessctl`.
 
 Rofi power menu (grid layout, 5 options).
 
-| Option      | Action              |
-| ----------- | ------------------- |
+| Option      | Action               |
+| ----------- | -------------------- |
 | Shut down   | `systemctl poweroff` |
 | Reboot      | `systemctl reboot`   |
 | Lock screen | `i3lock -c 11111b`   |
