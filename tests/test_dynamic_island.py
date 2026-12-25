@@ -30,6 +30,12 @@ class DynamicIslandTests(unittest.TestCase):
         self.assertEqual(canvas(1920, 100, 700), (1920, 100, 700, 244))
         self.assertEqual(rect(700, 1.0, 1.0), (0, 0, 700, 148))
 
+    def test_default_spring_never_overshoots(self):
+        step, value, vel = MODULE['spring_step'], 0.0, 0.0
+        for _ in range(240):
+            value, vel, _done = step(value, vel, 1.0, 1 / 60)
+            self.assertLessEqual(value, 1.003)
+
     def test_spring_step_converges_smoothly(self):
         step = MODULE['spring_step']
         val, vel, done = 0.0, 0.0, False

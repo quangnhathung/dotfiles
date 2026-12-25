@@ -43,8 +43,9 @@ WAVE_BANDS = [90 * (3600 / 90) ** (i / 11) for i in range(12)]  # Hz, log spaced
 OSD_MS = 1500
 LOW_BATTERY = (10, 20)
 SPRING_STIFFNESS = 280.0
-SPRING_DAMPING = 25.0
+SPRING_DAMPING = 30.0  # near critical (2*sqrt(stiffness) = 33): no overshoot, so the backdrop never outgrows the content
 LEAVE_DELAY_MS = 180
+ENTER_DELAY_MS = 90  # the pointer must rest this long before the island opens
 POLL_MS = 1000
 VIDEO_DEV = '/dev/video0'
 NOTIFY_NAME = 'org.freedesktop.Notifications'
@@ -777,6 +778,7 @@ class DynamicIsland:
         self._last_tick_us = 0
         self.tick_id = None
         self.leave_timer = None
+        self.enter_timer = None
         self.poll_id = None
         self._probing = False
         self.cam_proc = None
@@ -1059,6 +1061,7 @@ class DynamicIsland:
         motion.connect('enter', self.on_enter)
         motion.connect('leave', self.on_leave)
         self.overlay.add_controller(motion)
+        self.hover = motion
 
         self.window.set_child(self.overlay)
         self.window.connect('close-request', lambda *_: True)
@@ -1452,6 +1455,8 @@ class DynamicIsland:
         if self.rec_proc is None:
             return False
         if self.rec_proc.poll() is not None:
+            if self.rec_proc.returncode:
+                self._notify('Recording stopped unexpectedly', str(self.rec_path))
             self.rec_proc = None
             self.rec_started = 0.0
             return False
@@ -1618,7 +1623,8 @@ class DynamicIsland:
         out = videos / time.strftime('rec_%Y%m%d_%H%M%S.mp4')
         try:
             self.rec_proc = subprocess.Popen(
-                screen_record_command(x, y, w, h, out, audio=audio),
+                # setpriv: ffmpeg stops (SIGINT) if the daemon dies, so no hidden recording
+                ['setpriv', '--pdeathsig', 'SIGINT', *screen_record_command(x, y, w, h, out, audio=audio)],
                 start_new_session=True,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
@@ -1632,6 +1638,7 @@ class DynamicIsland:
             self.rec_proc = None
             self.rec_started = 0.0
             self.rec_path = None
+            self._notify('Recording failed', 'ffmpeg or setpriv not found')
         self.refresh_status(force=True)
 
     def toggle_live_cam(self):
@@ -1712,6 +1719,8 @@ class DynamicIsland:
             return True
         if self.visible:
             self.raise_window()
+            if self.expanded and not self.hover.contains_pointer():
+                self.on_leave()  # safety net: a missed leave event must not leave the island open
         now = time.localtime()
         self.clock_label.set_text(time.strftime('%H:%M', now))
         self.date_label.set_text(time.strftime('%a, %d/%m/%Y', now))
@@ -1870,10 +1879,19 @@ class DynamicIsland:
         if self.leave_timer is not None:
             GLib.source_remove(self.leave_timer)
             self.leave_timer = None
+        if self.visible and not self.expanded and self.enter_timer is None:
+            self.enter_timer = GLib.timeout_add(ENTER_DELAY_MS, self._auto_expand)
+
+    def _auto_expand(self):
+        self.enter_timer = None
         if self.visible and not self.expanded:
             self.set_expanded(True)
+        return False
 
     def on_leave(self, *_args):
+        if self.enter_timer is not None:
+            GLib.source_remove(self.enter_timer)
+            self.enter_timer = None
         if self.visible and self.expanded and self.leave_timer is None:
             self.leave_timer = GLib.timeout_add(LEAVE_DELAY_MS, self._auto_collapse)
 
@@ -1940,7 +1958,7 @@ class DynamicIsland:
         surface.set_input_region(cairo.Region(cairo.RectangleInt(x, 0, w, h)))
 
     def _draw_backdrop(self, _area, cr, _width, _height):
-        e = max(0.0, min(1.05, self.expand_progress))
+        e = max(0.0, min(1.0, self.expand_progress))
         s = max(0.0, min(1.0, self.show_progress))
         if s <= 0.001:
             return
@@ -1980,10 +1998,6 @@ class DynamicIsland:
         self.tray_row.set_opacity(fade)
 
     def animate(self, target_show=None, target_expand=None, target_media=None):
-        if self.leave_timer is not None:
-            GLib.source_remove(self.leave_timer)
-            self.leave_timer = None
-
         if target_show is not None:
             self.show_target = float(target_show)
         if target_expand is not None:
@@ -2000,6 +2014,8 @@ class DynamicIsland:
             GLib.timeout_add(80, self.raise_window)
         elif self.expand_target > 0.0:
             self.update_input_region(True)
+        elif target_expand is not None:
+            self.update_input_region(False)  # collapsing: the empty margin must not catch the pointer
 
         if self.tick_id is not None:
             return
@@ -2127,7 +2143,8 @@ class DynamicIsland:
     def on_request(self, _fd, _condition):
         try:
             conn, _ = self.socket.accept()
-            value = conn.recv(16)
+            conn.settimeout(0.2)  # a silent client must not freeze the UI
+            value = conn.recv(64)
             conn.sendall(self.command(value))
             conn.close()
         except OSError:
