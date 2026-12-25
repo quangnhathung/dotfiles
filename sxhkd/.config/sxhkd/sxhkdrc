@@ -198,11 +198,11 @@ XF86AudioMicMute
 
 # Screenshot: select region and edit (Flameshot)
 super + Print
-	~/flameshot-13.3.AppImage gui
+	~/.local/bin/flameshot-run gui
 
 # Screenshot region, save and copy
 Print
-	~/flameshot-13.3.AppImage gui --accept-on-select -p ~/images/Screenshots -c
+	~/.local/bin/flameshot-run gui --accept-on-select -p ~/images/Screenshots -c
 
 # Power menu: off, reboot, lock, sleep, log out
 super + p
@@ -215,8 +215,8 @@ super + v
 
 # Screenshot full screen, save and copy
 shift + Print
-    ~/flameshot-13.3.AppImage full -c -p ~/images/Screenshots
+    ~/.local/bin/flameshot-run full -c -p ~/images/Screenshots
 
 # Screenshot full screen to clipboard
 ctrl + shift + Print
-    ~/flameshot-13.3.AppImage full -c
+    ~/.local/bin/flameshot-run full -c

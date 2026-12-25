@@ -2,6 +2,8 @@
 
 # Thiết bị điều khiển độ sáng đặc thù trên máy của bạn
 DEVICE="nvidia_wmi_ec_backlight"
+# Máy khác: lấy backlight đầu tiên tìm được
+[ -e "/sys/class/backlight/$DEVICE" ] || DEVICE=$(ls /sys/class/backlight | head -n 1)
 
 # Nhận hành động từ sxhkd
 ACTION=$1

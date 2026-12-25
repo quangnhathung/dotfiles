@@ -14,6 +14,18 @@
 
 ---
 
+## Quick Start
+
+On a fresh Arch install with networking and a sudo user (`sudo pacman -S git` first):
+
+```bash
+git clone https://github.com/quangnhathung/dotfiles ~/dotfiles && ~/dotfiles/install.sh -y --backup --with-bash
+```
+
+Then reboot and pick the **bspwm** session. Add `--dry-run` to preview. Private aliases go in `~/.bashrc.local`.
+
+---
+
 ## Overview
 
 This is my personal **Arch Linux** setup, built around the **bspwm** window manager with a consistent **Catppuccin Mocha** look. The whole system is tuned to be fast, light and controlled entirely from the keyboard.
@@ -179,7 +191,7 @@ The full list and commands are in the [dependency section](docs/ARCH_DOTFILES_SE
 | Screen lock    | `i3lock`, `xss-lock` (locks before suspend) |
 | USB            | `udiskie` (auto-mount, reported on the Dynamic Island) |
 | Kew            | `kew` package from Extra |
-| Screenshot     | The current bindings call `~/flameshot-13.3.AppImage`; installing the `flameshot` package alone is not enough |
+| Screenshot     | `flameshot` package; `~/flameshot-13.3.AppImage` is used instead when present |
 | Tmux           | Install TPM separately before installing plugins |
 
 ---

@@ -48,7 +48,7 @@ window {
     border-radius: 12px;
     
     /* TRẢ VỀ WIDTH */
-    background-image: url("/home/quangnhathung/images/Theme/rofi.jpeg", width);
+    background-image: url("~/images/Theme/rofi.jpeg", width);
 }
 
 /* =========================================================
