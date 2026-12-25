@@ -70,6 +70,8 @@ Main components:
 
 ### Dynamic Island states
 
+The island's rim glows and breathes while something is going on: green when recording, yellow while a notification is showing (3 s, urgent ones 8 s), blue while a timer runs, purple while music plays (one colour at a time, in that priority; the top edge stays uncoloured). Switching between the normal top row and a notification or volume popup cross-fades.
+
 | Sound wave + held file count                                                                | Volume / brightness                                                   |
 | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
 | <img src="docs/images/island-music.jpg" width="100%" alt="Sound wave and file tray count"/> | <img src="docs/images/island-osd.jpg" width="100%" alt="Volume OSD"/> |

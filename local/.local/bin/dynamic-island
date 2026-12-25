@@ -124,6 +124,18 @@ def spring_step(value, velocity, target, dt, stiffness=SPRING_STIFFNESS, damping
     return value, velocity, False
 
 
+GLOW_COLORS = {'rec': (0.651, 0.890, 0.631), 'note': (0.976, 0.886, 0.686),
+               'timer': (0.537, 0.706, 0.980), 'music': (0.796, 0.651, 0.969)}
+
+
+def glow_color(recording, notifying, timer, music):
+    """Rim colour for the busiest state (recording > notification > timer > music), or None when idle."""
+    for on, name in ((recording, 'rec'), (notifying, 'note'), (timer, 'timer'), (music, 'music')):
+        if on:
+            return GLOW_COLORS[name]
+    return None
+
+
 def draw_notch_path(cr, x, y, w, h, radius=18.0):
     """Draw a top-flush notch rectangle with rounded bottom corners at float coordinates."""
     r = max(0.0, min(radius, w / 2.0, h))
@@ -800,6 +812,8 @@ class DynamicIsland:
         self.tick_id = None
         self.leave_timer = None
         self.enter_timer = None
+        self.glow_rgb, self.glow_level, self.glow_phase, self.glow_id = GLOW_COLORS['music'], 0.0, 0.0, None
+        self.glow_flags = {'rec': False, 'note': False, 'timer': False, 'music': False}
         self.hovered = False  # the pointer has been over the open island (a command-opened one stays until then)
         self.poll_id = None
         self._probing = False
@@ -968,13 +982,16 @@ class DynamicIsland:
         for w in (self.wifi_label, self.vol_label, self.bat_label, self.clock_label):
             right.append(w)
         top.set_end_widget(right)
-        self.inner.append(top)
+        # A crossfading stack swaps the top row for the OSD instead of popping it in.
+        self.top_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=180,
+                                   hhomogeneous=False, vhomogeneous=False)
+        self.top_stack.add_named(top, 'top')
+        self.inner.append(self.top_stack)
 
         # OSD takes the top row's place for volume/brightness keys and alerts.
         self.osd = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
         self.osd.add_css_class('top-row')
         self.osd.set_halign(Gtk.Align.CENTER)
-        self.osd.set_visible(False)
         self.osd_icon = Gtk.Label()
         self.osd_icon.add_css_class('osd-label')
         self.osd_bar = Gtk.ProgressBar()
@@ -990,7 +1007,7 @@ class DynamicIsland:
         self.osd.add_controller(popup_click)
         for w in (self.cat.big, self.osd_icon, self.osd_bar, self.osd_text):
             self.osd.append(w)
-        self.inner.append(self.osd)
+        self.top_stack.add_named(self.osd, 'osd')
 
         # Bottom row (expanded 750x148: date, RAM, mic/record/capture controls)
         self.bottom = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
@@ -1278,8 +1295,9 @@ class DynamicIsland:
             self.waiting += 1
         else:
             text = ' '.join(f'{summary} · {body}'.split()).strip(' ·') or app
-            self.peek('󰂚', truncate_text(text, 64), ms=8000 if urgent else 4000, urgent=urgent)
+            self.peek('󰂚', truncate_text(text, 64), ms=8000 if urgent else 3000, urgent=urgent)
             self._popup = (nid, 'default' in actions)
+            self._set_glow(note=True)
         self._update_notifications()
         return nid
 
@@ -1378,6 +1396,7 @@ class DynamicIsland:
                 self._update_notifications()
                 self.peek('󰔛', done, ms=5000, urgent=True)
                 self._cat_popup('wake', 5000)
+        self._set_glow(timer=self.timer_end is not None)
         text = '' if left is None else format_elapsed(math.ceil(left))
         self.timer_pill.set_visible(left is not None)
         if self.cat:
@@ -1434,14 +1453,14 @@ class DynamicIsland:
                 label.add_css_class('stat-low')
             else:
                 label.remove_css_class('stat-low')
-        self.top.set_visible(False)
-        self.osd.set_visible(True)
+        self.top_stack.set_visible_child_name('osd')
         if self._osd_timer is not None:
             GLib.source_remove(self._osd_timer)
         self._osd_timer = GLib.timeout_add(ms, self._end_peek)
 
     def _end_peek(self):
         self._osd_timer = None
+        self._set_glow(note=False)
         self._close_popup(1)
         if not self._peeking:
             self._show_top()
@@ -1457,8 +1476,7 @@ class DynamicIsland:
         if self._osd_timer is not None:
             GLib.source_remove(self._osd_timer)
             self._osd_timer = None
-        self.osd.set_visible(False)
-        self.top.set_visible(True)
+        self.top_stack.set_visible_child_name('top')
         if self.cat:
             self.cat.big.set_visible(False)
 
@@ -1871,6 +1889,7 @@ class DynamicIsland:
 
         self.kew_wave.set_visible(kew_playing)
         self.wave.set_active(kew_playing and self.visible)
+        self._set_glow(rec=rec_active, music=kew_playing)
         self.cat.music = kew_playing
         self.cat.recording = rec_active
         self.cat.set_active(self.visible)
@@ -1995,6 +2014,30 @@ class DynamicIsland:
         x, _y, w, h = island_rect(self.canvas_w, 1.0 if expanded_hit else 0.0, 1.0, expanded_h=exp_h)
         surface.set_input_region(cairo.Region(cairo.RectangleInt(x, 0, w, h)))
 
+    def _set_glow(self, rec=None, note=None, timer=None, music=None):
+        """Update the state flags and run the rim animation only while it has something to show."""
+        for key, value in (('rec', rec), ('note', note), ('timer', timer), ('music', music)):
+            if value is not None:
+                self.glow_flags[key] = bool(value)
+        if self.glow_id is None and self.visible:
+            self._glow_clock = time.monotonic()
+            self.glow_id = GLib.timeout_add(33, self._glow_tick)
+
+    def _glow_tick(self):
+        now = time.monotonic()
+        dt, self._glow_clock = now - self._glow_clock, now
+        color = glow_color(*(self.glow_flags[k] for k in ('rec', 'note', 'timer', 'music')))
+        if color:
+            mix = 1 - math.exp(-dt / 0.12)  # about 0.3 s to settle on a new colour
+            self.glow_rgb = tuple(a + (b - a) * mix for a, b in zip(self.glow_rgb, color))
+        self.glow_level = max(0.0, min(1.0, self.glow_level + (dt / 0.3 if color else -dt / 0.3)))
+        self.glow_phase += dt
+        self.backdrop.queue_draw()
+        if not self.visible or (color is None and self.glow_level <= 0.0):
+            self.glow_id = None
+            return False
+        return True
+
     def _draw_backdrop(self, _area, cr, _width, _height):
         e = max(0.0, min(1.0, self.expand_progress))
         s = max(0.0, min(1.0, self.show_progress))
@@ -2012,6 +2055,26 @@ class DynamicIsland:
         cr.set_source_rgba(1.0, 1.0, 1.0, 0.09)
         cr.set_line_width(1.0)
         cr.stroke()
+        glow = self.glow_level * (0.7 + 0.3 * math.sin(self.glow_phase * math.tau / 2.5))  # breathing
+        if glow > 0.01:
+            r, g, b = self.glow_rgb
+            cr.save()
+            draw_notch_path(cr, x, y, w, h, 18.0)
+            cr.clip()  # the halo stays inside the island
+            rad = min(18.0, w / 2.0, h)
+            cr.new_path()  # left, bottom and right sides only: the top edge stays uncoloured
+            cr.move_to(x + w, y)
+            cr.line_to(x + w, y + h - rad)
+            cr.arc(x + w - rad, y + h - rad, rad, 0.0, math.pi / 2)
+            cr.line_to(x + rad, y + h)
+            cr.arc(x + rad, y + h - rad, rad, math.pi / 2, math.pi)
+            cr.line_to(x, y)
+            for width, alpha in ((12, 0.07), (7, 0.11), (3.5, 0.18), (1.5, 0.09 + 0.8 * glow)):
+                cr.set_source_rgba(r, g, b, alpha * glow if width > 2 else alpha)
+                cr.set_line_width(width)
+                cr.stroke_preserve()
+            cr.new_path()
+            cr.restore()
 
     def layout_island(self):
         self.backdrop.queue_draw()
@@ -2091,6 +2154,7 @@ class DynamicIsland:
         if self.visible:
             self.expanded = False
             self._show_top()
+            self._set_glow()
             self.refresh_status(force=True)
             self.update_input_region(False)
             self.animate(target_show=1.0, target_expand=0.0, target_media=1.0 if self.media_active else 0.0)
