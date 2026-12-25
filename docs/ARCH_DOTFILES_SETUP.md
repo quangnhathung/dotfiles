@@ -79,7 +79,7 @@ Do not restore sockets/PIDs/logs in `/run/user/...` or `/tmp`, old Fcitx D-Bus d
 | --- | --- | --- |
 | `bspwm` | `~/.config/bspwm` | Workspaces (I–IX), window rules (`DynamicIsland`, `WheelLauncher`, `KewUI`, `mpv`...) and desktop autostart |
 | `sxhkd` | `~/.config/sxhkd` | Hotkeys (`Super + Space`, `Super + I`, `Super + R`, `Super + M`, `Alt + Tab`, `Super + /`...); needs the scripts in `local` |
-| `local` | `~/.local/bin` | **Dynamic Island** (with its cat, `island_cat.py`), **wheel-launcher**, **window-bubble**, **kew-ui**, **radial menu**, shortcut list (`keys-help`), wallpaper, volume, brightness, powermenu, Chrome picker |
+| `local` | `~/.local/bin` | **Dynamic Island** (with its cat, `island_cat.py`), **wheel-launcher**, **window-bubble**, **kew-ui**, **radial menu**, shortcut list (`keys-help`), wallpaper, volume, brightness, powermenu, `safe-shutdown`, Chrome picker |
 | `alacritty` | `~/.config/alacritty` | Terminal opened with `Super + Enter` |
 | `rofi` | `~/.config/rofi` | Launcher (`Super + Shift + Space`), shortcut list, recording and timer menus, power menu, clipboard |
 | `picom` | `~/.config/picom` | Blur, opacity, animation (`picom-ftlabs-git`) + exclusion rules for `DynamicIsland`/`WheelLauncher`/`RadialMenu` |
@@ -426,6 +426,7 @@ chmod +x "$repo_root/local/.local/bin/dynamic-island" \
   "$repo_root/local/.local/bin/volume.sh" \
   "$repo_root/local/.local/bin/brightness.sh" \
   "$repo_root/local/.local/bin/powermenu.sh" \
+  "$repo_root/local/.local/bin/safe-shutdown" \
   "$repo_root/local/.local/bin/chrome-picker.sh"
 ```
 

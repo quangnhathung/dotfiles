@@ -496,6 +496,14 @@ Controls brightness through `brightnessctl`.
 - `brightness.sh down` -- -5%
 - Shows the level on the Dynamic Island; falls back to `notify-send`
 
+### `~/.local/bin/safe-shutdown`
+
+Closes every app so it can save its state, then powers off. The `󰐥` button on the expanded Dynamic Island runs it after a countdown in seconds (pick one or type 1-86400); press the button again to cancel.
+
+- Asks Chrome, VS Code, Discord, Telegram and similar apps to quit, and closes every other window, including those in the window bubble
+- Waits up to 20 seconds; if a window is still open (unsaved work) or `pacman` is running, it stops with a notification and the machine stays on
+- `safe-shutdown --dry-run` lists what would be closed and changes nothing
+
 ### `~/.local/bin/powermenu.sh`
 
 Rofi power menu (grid layout, 5 options).
