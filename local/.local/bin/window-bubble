@@ -221,7 +221,7 @@ def main():
             prefs = load_json(PREFS, {'enabled': True, 'side': 'left', 'y': 0.25})
             self.enabled, self.side, self.rel_y = prefs['enabled'], prefs['side'], prefs['y']
             self.slots, self.selected, self.opened = [], 0, None
-            self.icons = {}
+            self.titles, self.icons = {}, {}
             self.drag = None        # Super + drag of a window: {'id', 'rect', 'swaps', 'hot', 'idle'}
             self.press = None       # button held on the bubble: {'x', 'y', 'row', 'mode', 'at'}
             self.expanded, self.enter_id, self.away = False, None, 0
@@ -277,7 +277,7 @@ def main():
                 info = node(slot['id'])
                 if info and info['client']['className'] == slot['cls'] and (
                         info['hidden'] or slot['id'] == old['opened']):
-                    self.slots.append(slot)
+                    self.slots.append({**slot, 'inst': info['client']['instanceName']})
             if any(s['id'] == old['opened'] for s in self.slots):
                 self.opened = old['opened']
             self.select(old['selected'])
@@ -474,7 +474,7 @@ def main():
                 # Dragging a tiled window swaps it with each one it crosses; put those back.
                 for source, target in reversed(drag['swaps']):
                     bspc('node', source, '-s', target)
-                self.store({'id': drag['id'], 'cls': client['className'], 'state': client['state'],
+                self.store({'id': drag['id'], 'cls': client['className'], 'inst': client['instanceName'], 'state': client['state'],
                             'layer': client['layer'], 'rect': drag['rect']})
             else:
                 self.changed()
@@ -552,6 +552,9 @@ def main():
             self.expanded = expanded
             self.goal['rail'] = float(expanded)
             if expanded:
+                for slot in self.slots:
+                    name = subprocess.run(['xdotool', 'getwindowname', str(slot['id'])], capture_output=True, text=True)
+                    self.titles[slot['id']] = name.stdout.strip() or slot['cls']
                 self.away = 0
                 GLib.timeout_add(100, self.watch_leave)
             elif self.opened is not None:
@@ -678,15 +681,17 @@ def main():
             self.tick_id = None
             return False
 
-        def icon(self, cls):
+        def icon(self, slot):
+            # Chrome web apps share Chrome's class; only the instance name tells them apart.
+            cls = (slot.get('inst', '').lower(), slot['cls'].lower())
             if cls not in self.icons:
-                key = cls.lower()
-                gicon = Gio.ThemedIcon.new_from_names([key, 'application-x-executable'])
+                found = {}
                 for info in Gio.AppInfo.get_all():
-                    ids = (info.get_startup_wm_class() or '', (info.get_id() or '').removesuffix('.desktop'))
-                    if key in map(str.lower, ids) and info.get_icon():
-                        gicon = info.get_icon()
-                        break
+                    for key in (info.get_startup_wm_class(), (info.get_id() or '').removesuffix('.desktop')):
+                        if key and info.get_icon():
+                            found.setdefault(key.lower(), info.get_icon())
+                gicon = found.get(cls[0]) or found.get(cls[1]) or Gio.ThemedIcon.new_from_names(
+                    [cls[1], 'application-x-executable'])
                 file = self.theme.lookup_by_gicon(gicon, 64, 1, Gtk.TextDirection.NONE, 0).get_file()
                 try:
                     self.icons[cls] = GdkPixbuf.Pixbuf.new_from_file_at_scale(file.get_path(), 64, 64, True)
@@ -708,7 +713,7 @@ def main():
             cr.set_source_rgba(*(accent or (0.271, 0.278, 0.353)), alpha)
             cr.set_line_width(2.5 if accent else 1.5)
             cr.stroke()
-            pixbuf = self.icon(slot['cls'])
+            pixbuf = self.icon(slot)
             if pixbuf:
                 scale = r * 1.2 / max(pixbuf.get_width(), pixbuf.get_height())
                 cr.save()
@@ -770,6 +775,8 @@ def main():
                 if hot and near > 0.5:
                     accent = peach if count == MAX_SLOTS else blue  # peach: this one will be swapped out
                 self.circle(cr, x, y, (20 + (RADIUS - 20) * near) * (grow if near > 0.5 else 1), slot, alpha, accent)
+                if rail > 0.5 and near > 0.5 and not ejecting:
+                    self.label(cr, self.titles.get(slot['id'], slot['cls']), cx, y, (rail - 0.5) * 2)
             if count > 1 and rail < 0.5:
                 x, y = cx + RADIUS * 0.72 * grow, cy - RADIUS * 0.72 * grow
                 cr.new_sub_path()
@@ -780,6 +787,22 @@ def main():
                 cr.set_source_rgba(0.067, 0.067, 0.106, 1 - 2 * rail)
                 cr.move_to(x - w / 2, y - h / 2)
                 PangoCairo.show_layout(cr, layout)
+
+        def label(self, cr, value, cx, y, alpha):
+            layout, w, h = self.text(cr, value, 11)
+            w = min(w, 200)
+            layout.set_width(w * Pango.SCALE)
+            layout.set_ellipsize(Pango.EllipsizeMode.END)
+            offset = RADIUS + 22
+            cr.move_to(cx + offset if self.side == 'left' else cx - offset - w, y - h / 2)
+            PangoCairo.layout_path(cr, layout)
+            # Dark outline keeps the name readable with no panel behind it, as in wheel-launcher.
+            cr.set_source_rgba(0.04, 0.04, 0.07, 0.85 * alpha)
+            cr.set_line_width(3.5)
+            cr.set_line_join(cairo.LINE_JOIN_ROUND)
+            cr.stroke_preserve()
+            cr.set_source_rgba(0.97, 0.97, 0.98, alpha)
+            cr.fill()
 
     GLib.set_prgname('window-bubble')
     app = Gtk.Application(application_id='io.dotfiles.WindowBubble')
