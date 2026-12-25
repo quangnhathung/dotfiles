@@ -339,6 +339,7 @@ background process. Background startup errors go to
 | ---- | ------ |
 | `Super + Enter`                                  | Open terminal (Alacritty) |
 | `Super + Space`                                  | Toggle the half-wheel launcher |
+| `Super + Left/Middle/Right drag`                 | Mouse: move or swap a window / resize by side (changes the split) / resize by corner |
 | `Super + Shift + Space`                          | Toggle the Rofi app launcher |
 | `Super + P`                                      | Power menu |
 | `Super + /`                                      | Shortcut list |
