@@ -39,7 +39,7 @@ Main components:
 | **Dynamic Island**      | Black GTK4/X11 notch (`#0B0B10`) on the top edge: spring expand on hover, notification server, screen recording, webcam capture, `kew` music control |
 | **Half-wheel Launcher** | GTK4 application launcher on the right edge (`Super + Space`)                                                                                        |
 | **Radial Menu**         | GTK4/X11 circular window switcher (`Alt + Tab`)                                                                                                      |
-| **Window Bubble**       | GTK4/X11 chat-head bubble that keeps up to 5 running windows at hand on every workspace (`Super` + drag a window into it)                             |
+| **Window Bubble**       | GTK4/X11 chat-head bubble that keeps running windows at hand on every workspace (`Super` + drag a window into it)                             |
 | **Kew + kew-ui**        | Music player running in the background in `tmux`, with a floating track picker (`Super + M`)                                                         |
 | **Rofi**                | Secondary app launcher, shortcut list, recording and timer menus, clipboard, power menu                                                              |
 | **Alacritty**           | GPU-accelerated terminal emulator                                                                                                                    |
@@ -114,7 +114,7 @@ The island's rim glows and breathes while something is going on: green when reco
 - **Sound wave and file tray** -- While `kew` is playing, the collapsed island shows a real sound wave of `kew`'s own audio (`parec`). Drag files, links, text or images onto the island to hold them temporarily (up to 5; only the path is kept for files and only the link for web content; cleared at logout). Expand the island to drag them elsewhere, or press `✕` to remove one.
 - **Half-wheel Launcher (`Super + Space`)** -- A half wheel of applications on the right edge: type to search (accent-insensitive), scroll or use `↑/↓` to rotate, `Enter`/click to open, `Esc` to close. The classic Rofi launcher moved to `Super + Shift + Space`.
 - **Radial Window Switcher (`Alt + Tab`)** -- Switch between windows on all workspaces with a circular GTK4/X11 menu.
-- **Window bubble** (`window-bubble`) -- An Android-style chat head that keeps up to 5 running windows at hand on every workspace. `Super` + drag a window into the bubble to tuck it away, click the bubble to open it.
+- **Window bubble** (`window-bubble`) -- An Android-style chat head that keeps any number of running windows at hand on every workspace. `Super` + drag a window into the bubble to tuck it away, click the bubble to open it.
 - **Catppuccin Mocha throughout** -- Matching colors across the terminal, bspwm, tmux, Rofi and dunst.
 - **Keyboard-driven** -- Window management, volume/brightness, clipboard (`Super + V`) and power menu (`Super + P`) all have hotkeys.
 - **Vietnamese input method** -- Fcitx5 + Unikey, toggled with Shift.
@@ -347,11 +347,10 @@ background process. Background startup errors go to
 
 | Action | Result |
 | --- | --- |
-| `Super` + drag a window onto the bubble | The window leaves the workspace but keeps running (up to 5; an empty bubble appears while you drag) |
-| Same, with 5 windows kept | Swaps places with the selected window, which returns to the current workspace |
+| `Super` + drag a window onto the bubble | The window leaves the workspace but keeps running (no limit; an empty bubble appears while you drag) |
 | Click the bubble | Opens the window beside it; it follows you across workspaces |
 | Click the bubble again, or outside the window | Tucks the window back |
-| Hover (2 or more windows) | Opens a looping column of app icons (Chrome web apps show their own): scroll to move one between the `> <` marks and see its title, click any icon to open it |
+| Hover (2 or more windows) | Opens a looping, 235px high column of app icons that fades towards both ends (Chrome web apps show their own icon): scroll to move one between the `> <` marks and see its title, click any icon to open it |
 | Drag the bubble | Moves it; it snaps to the nearest side |
 | Middle-click an icon, or drag an unselected one out of the column | Returns the window to the current workspace |
 
