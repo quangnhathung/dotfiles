@@ -404,14 +404,14 @@ def run(args, x, items, handoff=None, cache=None, control=None, warmup=False):
     app_icons = cache['app_icons']
     icons = {}
     for item in items:
-        key = item.app.casefold()
+        key = (item.instance.casefold(), item.app.casefold())  # Chrome web apps differ only by instance
         if key in icons:
             continue
-        cache_key = (key, item.instance.casefold(), scale)
+        cache_key = (*key, scale)
         if cache_key in cache['icons']:
             icons[key] = cache['icons'][cache_key]
             continue
-        gicon = app_icons.get(key) or app_icons.get(item.instance.casefold()) or Gio.ThemedIcon.new(key if theme.has_icon(key) else 'application-x-executable')
+        gicon = app_icons.get(key[0]) or app_icons.get(key[1]) or Gio.ThemedIcon.new(key[1] if theme.has_icon(key[1]) else 'application-x-executable')
         paintable = theme.lookup_by_gicon(gicon, 32, scale, Gtk.TextDirection.NONE, Gtk.IconLookupFlags.PRELOAD)
         file = paintable.get_file()
         try:
@@ -551,7 +551,7 @@ def run(args, x, items, handoff=None, cache=None, control=None, warmup=False):
             cr.set_line_width(1 + lift)
             cr.stroke()
             tx, ty = cx + math.cos(angle) * radius * 0.69, cy + math.sin(angle) * radius * 0.69
-            icon = icons.get(item.app.casefold())
+            icon = icons.get((item.instance.casefold(), item.app.casefold()))
             if icon:
                 cr.save()
                 cr.translate(tx - 16, ty - 39)
