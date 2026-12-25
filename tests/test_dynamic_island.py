@@ -242,7 +242,7 @@ class DynamicIslandTests(unittest.TestCase):
         app = MODULE['DynamicIsland']()
         for name in ('wifi vol bat ram swap kew_full'.split()):
             setattr(app, f'{name}_label', mock.MagicMock())
-        for name in 'ctx rec mic cam timer dnd'.split():
+        for name in 'ctx off rec mic cam timer dnd'.split():
             setattr(app, f'{name}_pill', mock.MagicMock(get_visible=mock.Mock(return_value=False)))
         for name in 'mic rec cam_exp kew_play'.split():
             setattr(app, f'{name}_btn', mock.MagicMock())
@@ -252,6 +252,31 @@ class DynamicIslandTests(unittest.TestCase):
         app._apply_status(False, False, False, False, False, '', False, False, '',
                           50, False, 40, 0, True, 30, False, '2', 'Code')
         app.ctx_pill.set_text.assert_called_with('2 · Code')
+
+    def test_shutdown_countdown_runs_the_script_once_and_can_be_cancelled(self):
+        app = MODULE['DynamicIsland']()
+        for name in ('off_pill', 'off_btn', 'ctx_pill', 'peek', '_fit_pills'):
+            setattr(app, name, mock.MagicMock())
+        with mock.patch.object(MODULE['time'], 'monotonic') as now, \
+                mock.patch.object(MODULE['GLib'], 'timeout_add') as tick, \
+                mock.patch.object(MODULE['subprocess'], 'Popen') as popen:
+            now.return_value = 100.0
+            app.schedule_off(30)
+            app.off_pill.set_text.assert_called_with('󰐥  30 s')
+            app.on_off_button()
+            now.return_value = 200.0
+            self.assertFalse(app._update_off())
+            popen.assert_not_called()
+            app.schedule_off(5)
+            now.return_value = 204.9
+            self.assertTrue(app._update_off())
+            popen.assert_not_called()
+            now.return_value = 205.0
+            self.assertFalse(app._update_off())
+            self.assertFalse(app._update_off())
+            popen.assert_called_once()
+            self.assertEqual(popen.call_args.args[0], [str(MODULE['SAFE_SHUTDOWN'])])
+            self.assertEqual(tick.call_count, 2)
 
     def test_probe_worker_failure_does_not_freeze_status(self):
         app = MODULE['DynamicIsland']()
@@ -362,6 +387,12 @@ class WaveAndTrayTests(unittest.TestCase):
         levels = MODULE['spectrum'](tone)
         self.assertEqual(levels.index(max(levels)), 6)
         self.assertEqual(max(MODULE['spectrum']([0] * 320)), 0)
+
+    def test_shutdown_seconds(self):
+        parse = MODULE['parse_seconds']
+        self.assertEqual([parse(t) for t in ('1', ' 90 ', '45s', '86400')], [1, 90, 45, 86400])
+        for bad in ('', None, '0', '86401', '-5', '10 min', '1.5', 'abc'):
+            self.assertIsNone(parse(bad), bad)
 
     def test_tray_ignores_duplicates_and_keeps_five(self):
         add = MODULE['add_to_tray']
