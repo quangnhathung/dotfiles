@@ -291,26 +291,41 @@ class DynamicIslandTests(unittest.TestCase):
         app = MODULE['DynamicIsland']()
         for name in ('off_pill', 'off_btn', 'ctx_pill', 'peek', '_fit_pills'):
             setattr(app, name, mock.MagicMock())
+        anim_proc = mock.MagicMock()
+        anim_proc.poll.return_value = None
         with mock.patch.object(MODULE['time'], 'monotonic') as now, \
                 mock.patch.object(MODULE['GLib'], 'timeout_add') as tick, \
-                mock.patch.object(MODULE['subprocess'], 'Popen') as popen:
+                mock.patch.object(MODULE['subprocess'], 'Popen', return_value=anim_proc) as popen:
             now.return_value = 100.0
             app.schedule_off(30)
             app.off_pill.set_text.assert_called_with('󰐥  30 s')
+            popen.assert_not_called()
             app.on_off_button()
             now.return_value = 200.0
             self.assertFalse(app._update_off())
             popen.assert_not_called()
             app.schedule_off(5)
+            # <= 6s left launches the fullscreen pixel countdown once
+            self.assertEqual(popen.call_count, 1)
+            self.assertEqual(popen.call_args.args[0],
+                             [str(MODULE['SHUTDOWN_COUNTDOWN']), '--launch', '--seconds', '5'])
             now.return_value = 204.9
             self.assertTrue(app._update_off())
-            popen.assert_not_called()
+            self.assertEqual(popen.call_count, 1)
             now.return_value = 205.0
             self.assertFalse(app._update_off())
             self.assertFalse(app._update_off())
-            popen.assert_called_once()
+            self.assertEqual(popen.call_count, 2)
             self.assertEqual(popen.call_args.args[0], [str(MODULE['SAFE_SHUTDOWN'])])
             self.assertEqual(tick.call_count, 2)
+
+            # Closing the countdown terminal early (e.g. Esc/q) cancels the shutdown
+            anim_proc.poll.return_value = None
+            app.schedule_off(6)
+            anim_proc.poll.return_value = 0  # alacritty exits 0 even when child is cancelled
+            now.return_value = 207.0        # > 0.5s still left
+            self.assertFalse(app._update_off())
+            self.assertIsNone(app.off_at)
 
     def test_missed_leave_event_still_collapses_the_island(self):
         def island(pointer):

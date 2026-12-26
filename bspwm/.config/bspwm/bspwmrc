@@ -107,6 +107,7 @@ bspc rule -a Flameshot state=floating
 bspc rule -a flameshot state=floating
 bspc rule -a mpv state=floating center=true
 bspc rule -a KewUI state=floating center=true rectangle=960x620+0+0
+bspc rule -a ShutdownCountdown state=fullscreen layer=above focus=on border=off
 bspc rule -a obsidian state=floating rectangle=1200x800+360+150
 
 # Bổ sung một số rule chuẩn cho nhu cầu chung

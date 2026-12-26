@@ -43,6 +43,8 @@ WAVE_BANDS = [90 * (3600 / 90) ** (i / 11) for i in range(12)]  # Hz, log spaced
 OSD_MS = 1500
 LOW_BATTERY = (10, 20)
 SAFE_SHUTDOWN = Path(__file__).resolve().with_name('safe-shutdown')
+SHUTDOWN_COUNTDOWN = Path(__file__).resolve().with_name('shutdown-countdown')
+OFF_COUNTDOWN_SEC = 9
 SPRING_STIFFNESS = 280.0
 SPRING_DAMPING = 30.0  # near critical (2*sqrt(stiffness) = 33): no overshoot, so the backdrop never outgrows the content
 LEAVE_DELAY_MS = 180
@@ -931,6 +933,8 @@ class DynamicIsland:
         self.timer_minutes = 0
         self.off_at = None        # monotonic time of the scheduled shutdown; stands still during suspend
         self.off_shown = None
+        self._off_anim = None
+        self._off_anim_started = False
         self.tray = []          # (kind, value) held for drag and drop, gone on logout
         self._dragging = False
         self.levels = [0.0] * len(WAVE_BANDS)
@@ -1553,21 +1557,43 @@ class DynamicIsland:
         if seconds:
             GLib.idle_add(self.schedule_off, seconds)
 
+    def _stop_off_countdown(self):
+        proc = self._off_anim
+        self._off_anim = None
+        self._off_anim_started = False
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+
     def schedule_off(self, seconds):
         """Start the shutdown countdown, or cancel it with None."""
         running = self.off_at is not None
         self.off_at = time.monotonic() + seconds if seconds else None
-        if self.off_at is not None and not running:
-            GLib.timeout_add(200, self._update_off)
-        elif self.off_at is None and running:
+        if self.off_at is not None:
+            self._off_anim_started = False
+            if not running:
+                GLib.timeout_add(200, self._update_off)
+        elif running:
+            self._stop_off_countdown()
             self.peek('󰐥', 'Shutdown cancelled')
         self._update_off()
         return False
 
     def _update_off(self):
+        if self._off_anim is not None and self._off_anim.poll() is not None:
+            self._off_anim = None
+            if self.off_at is not None and self.off_at - time.monotonic() > 0.5:
+                self.schedule_off(None)
+                return False
         left = None if self.off_at is None else math.ceil(self.off_at - time.monotonic())
+        if left is not None and 0 < left <= OFF_COUNTDOWN_SEC and not self._off_anim_started:
+            self._off_anim_started = True
+            self._off_anim = subprocess.Popen(
+                [str(SHUTDOWN_COUNTDOWN), '--launch', '--seconds', str(left)],
+                start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if left is not None and left <= 0:
             self.off_at = left = None
+            self._off_anim = None
+            self._off_anim_started = False
             self.peek('󰐥', 'Closing apps, then shutting down', ms=5000, urgent=True)
             subprocess.Popen([str(SAFE_SHUTDOWN)], start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -2449,6 +2475,7 @@ class DynamicIsland:
         return True
 
     def shutdown(self):
+        self._stop_off_countdown()
         self.wave.set_active(False)
         if self._bspc_sub is not None and self._bspc_sub.poll() is None:
             try:
