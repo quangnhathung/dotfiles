@@ -43,6 +43,8 @@ xsetroot -cursor_name left_ptr &
 /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &
 ~/.local/bin/wallpaper.sh &
 picom --config ~/.config/picom/picom.conf &
+# Hoạt ảnh pixel mèo khởi động toàn màn hình (đang tạm tắt; bỏ # để bật lại).
+# ~/.local/bin/startup-cat --launch >/dev/null 2>&1 &
 # ~/.config/polybar/launch.sh &
 # Dunst đang tắt. Bật lại: bỏ # dòng dưới và chạy `systemctl --user unmask dunst.service`.
 # pgrep -x dunst > /dev/null || dunst &
@@ -108,6 +110,7 @@ bspc rule -a flameshot state=floating
 bspc rule -a mpv state=floating center=true
 bspc rule -a KewUI state=floating center=true rectangle=960x620+0+0
 bspc rule -a ShutdownCountdown state=fullscreen layer=above focus=on border=off
+bspc rule -a StartupCat state=fullscreen layer=above focus=on border=off
 bspc rule -a obsidian state=floating rectangle=1200x800+360+150
 
 # Bổ sung một số rule chuẩn cho nhu cầu chung

@@ -1,0 +1,441 @@
+#!/usr/bin/env python3
+"""Fullscreen .dur-style pixel cat startup animation (inspired by Dynamic Island's cat).
+
+Usage:
+  startup-cat                 # run in current terminal (manages picom/overlays)
+  startup-cat --preview       # preview in current terminal (keeps picom/overlays)
+  startup-cat --launch        # open fullscreen alacritty and run startup animation
+  startup-cat --seconds 5     # custom total duration (default: 5)
+"""
+import argparse
+import os
+import random
+import select
+import shutil
+import signal
+import subprocess
+import sys
+import termios
+import time
+import tty
+from pathlib import Path
+
+DIM, MID, WHITE = 236, 245, 231
+FPS = 15.0
+PICOM_CONF = Path.home() / '.config/picom/picom.conf'
+
+# Detailed ASCII doorway opening (closed -> ajar -> half -> wide open)
+DOOR_OPENING = (
+    (
+        r"          ╔════════════════════════════════════╗          ",
+        r"          ║  ┌──────────────────────────────┐  ║          ",
+        r"          ║  │                              │  ║          ",
+        r"          ║  │                              │  ║          ",
+        r"          ║  │                              │  ║          ",
+        r"          ║  │                              │  ║          ",
+        r"          ║  │                              │  ║          ",
+        r"          ║  │                          (o) │  ║          ",
+        r"          ║  │                              │  ║          ",
+        r"          ║  │                              │  ║          ",
+        r"          ║  │                              │  ║          ",
+        r"          ║  │                              │  ║          ",
+        r"          ║  │                              │  ║          ",
+        r"          ║  │                              │  ║          ",
+        r"          ║  └──────────────────────────────┘  ║          ",
+        r"        ══╩════════════════════════════════════╩══        ",
+    ),
+    (
+        r"          ╔════════════════════════════════════╗          ",
+        r"          ║  ┌──────────────────────┐ .        ║          ",
+        r"          ║  │                      │    .     ║          ",
+        r"          ║  │                      │  .       ║          ",
+        r"          ║  │                      │     *    ║          ",
+        r"          ║  │                      │   .      ║          ",
+        r"          ║  │                      │      .   ║          ",
+        r"          ║  │                  (o) │  .       ║          ",
+        r"          ║  │                      │    .     ║          ",
+        r"          ║  │                      │ .        ║          ",
+        r"          ║  │                      │    .     ║          ",
+        r"          ║  │                      │  .       ║          ",
+        r"          ║  │                      │     .    ║          ",
+        r"          ║  │                      │  .       ║          ",
+        r"          ║  └──────────────────────┘          ║          ",
+        r"        ══╩════════════════════════════════════╩══        ",
+    ),
+    (
+        r"          ╔════════════════════════════════════╗          ",
+        r"          ║  ┌───────────┐   .    *      .     ║          ",
+        r"          ║  │           │        .         .  ║          ",
+        r"          ║  │           │   .       .         ║          ",
+        r"          ║  │           │       .      *      ║          ",
+        r"          ║  │           │  .                  ║          ",
+        r"          ║  │           │     .    .     .    ║          ",
+        r"          ║  │       (o) │             .       ║          ",
+        r"          ║  │           │  .     .            ║          ",
+        r"          ║  │           │           .    .    ║          ",
+        r"          ║  │           │    .                ║          ",
+        r"          ║  │           │        .     .      ║          ",
+        r"          ║  │           │  .                  ║          ",
+        r"          ║  │           │      .      .       ║          ",
+        r"          ║  └───────────┘                     ║          ",
+        r"        ══╩════════════════════════════════════╩══        ",
+    ),
+    (
+        r"          ╔════════════════════════════════════╗          ",
+        r"          ║ ┌──┐  .     *       .        .     ║          ",
+        r"          ║ │  │     .      .         *        ║          ",
+        r"          ║ │  │            /\_     _/\        ║          ",
+        r"          ║ │  │           /   \___/   \       ║          ",
+        r"          ║ │  │          |   o     o   |      ║          ",
+        r"          ║ │  │        ==|      ^      |==    ║          ",
+        r"          ║ │o │           \   _____   /       ║          ",
+        r"          ║ │  │            \___/o\___/        ║          ",
+        r"          ║ │  │            /         \        ║          ",
+        r"          ║ │  │           (   |   |   )       ║          ",
+        r"          ║ │  │           |   |   |   |       ║          ",
+        r"          ║ │  │           |   |   |   |       ║          ",
+        r"          ║ │  │           (___|   |___)       ║          ",
+        r"          ║ └──┘                               ║          ",
+        r"        ══╩════════════════════════════════════╩══        ",
+    ),
+)
+
+# Cat standing inside the open doorway waving hello (3 smooth frames)
+DOOR_CAT_WAVE = (
+    (
+        r"          ╔════════════════════════════════════╗          ",
+        r"          ║ ┌┐     .        *         ♥    .   ║          ",
+        r"          ║ ││         /\_       _/\           ║          ",
+        r"          ║ ││        /   \_____/   \    \     ║          ",
+        r"          ║ ││       / /\         /\ \    \    ║          ",
+        r"          ║ ││      | |  /^\   /^\  | |   /    ║          ",
+        r"          ║ ││    ==| |      ^      | |==/     ║          ",
+        r"          ║ ││     ==\ \   \_w_/   / /__/      ║          ",
+        r"          ║ ││        \ \_________/ /          ║          ",
+        r"          ║ ││         \___/ o \___/           ║          ",
+        r"          ║ ││         /   |   |   \     __    ║          ",
+        r"          ║ ││        /    |   |    \___/  )   ║          ",
+        r"          ║ ││       (    (|   |)    _____/    ║          ",
+        r"          ║ ││        \____\___/____/          ║          ",
+        r"          ║ └┘                                 ║          ",
+        r"        ══╩════════════════════════════════════╩══        ",
+    ),
+    (
+        r"          ╔════════════════════════════════════╗          ",
+        r"          ║ ┌┐   *     .          ♥     .      ║          ",
+        r"          ║ ││         /\_       _/\      ~    ║          ",
+        r"          ║ ││        /   \_____/   \   |      ║          ",
+        r"          ║ ││       / /\         /\ \  |      ║          ",
+        r"          ║ ││      | |  /^\   /^\  | | |      ║          ",
+        r"          ║ ││    ==| |      ^      | |=/      ║          ",
+        r"          ║ ││     ==\ \   \_w_/   / /_/       ║          ",
+        r"          ║ ││        \ \_________/ /          ║          ",
+        r"          ║ ││         \___/ o \___/           ║          ",
+        r"          ║ ││         /   |   |   \      __   ║          ",
+        r"          ║ ││        /    |   |    \____/  )  ║          ",
+        r"          ║ ││       (    (|   |)    ______/   ║          ",
+        r"          ║ ││        \____\___/____/          ║          ",
+        r"          ║ └┘                                 ║          ",
+        r"        ══╩════════════════════════════════════╩══        ",
+    ),
+    (
+        r"          ╔════════════════════════════════════╗          ",
+        r"          ║ ┌┐     .        ♥       *      .   ║          ",
+        r"          ║ ││         /\_       _/\     ~     ║          ",
+        r"          ║ ││        /   \_____/   \     /    ║          ",
+        r"          ║ ││       / /\         /\ \   /     ║          ",
+        r"          ║ ││      | |  /^\   /^\  | | /      ║          ",
+        r"          ║ ││    ==| |      ^      | |/       ║          ",
+        r"          ║ ││     ==\ \   \_w_/   / /         ║          ",
+        r"          ║ ││        \ \_________/ /          ║          ",
+        r"          ║ ││         \___/ o \___/           ║          ",
+        r"          ║ ││         /   |   |   \     __    ║          ",
+        r"          ║ ││        /    |   |    \___/  )   ║          ",
+        r"          ║ ││       (    (|   |)    _____/    ║          ",
+        r"          ║ ││        \____\___/____/          ║          ",
+        r"          ║ └┘                                 ║          ",
+        r"        ══╩════════════════════════════════════╩══        ",
+    ),
+)
+
+
+def _picom_running():
+    return subprocess.run(['pgrep', '-x', 'picom'],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+
+
+def _hide_overlays():
+    res = subprocess.run(
+        ['xdotool', 'search', '--onlyvisible', '--name', '^(DynamicIsland|IslandCat|WindowBubble|MacDock)'],
+        capture_output=True, text=True)
+    wids = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+    for wid in wids:
+        subprocess.run(['xdotool', 'windowunmap', wid],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return wids
+
+
+def _restore_overlays(wids):
+    for wid in wids:
+        subprocess.run(['xdotool', 'windowmap', wid],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _stop_picom():
+    subprocess.run(['pkill', '-x', 'picom'],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(20):
+        if not _picom_running():
+            return
+        time.sleep(0.05)
+    subprocess.run(['pkill', '-9', '-x', 'picom'],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _start_picom():
+    if _picom_running():
+        return
+    cmd = ['picom']
+    if PICOM_CONF.exists():
+        cmd += ['--config', str(PICOM_CONF)]
+    subprocess.Popen(cmd, start_new_session=True,
+                     stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _serialize(ch, fg, w, h):
+    out = ['\x1b[H']
+    for y in range(h):
+        cur = -1
+        row_ch = ch[y]
+        row_fg = fg[y]
+        for x in range(w):
+            c = row_ch[x]
+            col = row_fg[x] if c != ' ' else 0
+            if col != cur:
+                out.append('\x1b[0m' if col == 0 else f'\x1b[38;5;{col}m')
+                cur = col
+            out.append(c)
+        if y < h - 1:
+            out.append('\x1b[0m\r\n')
+    out.append('\x1b[0m')
+    return ''.join(out)
+
+
+def render_poweron_frame(w, h, p):
+    """Inverse CRT TV power-on: black -> white center dot -> white line -> opens vertically."""
+    ch = [[' '] * w for _ in range(h)]
+    fg = [[0] * w for _ in range(h)]
+    cy, cx = h // 2, w // 2
+
+    if p < 0.2:
+        if 0 <= cy < h and 0 <= cx < w:
+            ch[cy][cx] = '●'
+            fg[cy][cx] = WHITE
+    elif p < 0.55:
+        t = (p - 0.2) / 0.35
+        half_w = max(1, int(round(t * (w // 2))))
+        for x in range(max(0, cx - half_w), min(w, cx + half_w + 1)):
+            ch[cy][x] = '━'
+            fg[cy][x] = WHITE
+    else:
+        t = (p - 0.55) / 0.45
+        half_h = max(0, int(round(t * (h // 3))))
+        top = max(0, cy - half_h)
+        bot = min(h - 1, cy + half_h)
+        for y in range(top, bot + 1):
+            is_edge = (y == top or y == bot or half_h == 0)
+            c = '━' if half_h == 0 else ('█' if not is_edge else '▀' if y == top else '▄')
+            col = WHITE if is_edge else MID
+            for x in range(w):
+                ch[y][x] = c
+                fg[y][x] = col
+    return _serialize(ch, fg, w, h)
+
+
+def render_scene_frame(w, h, art, frame_idx, stars):
+    """Render a centered ASCII-art doorway/cat scene over a twinkling .dur starfield."""
+    ch = [[' '] * w for _ in range(h)]
+    fg = [[0] * w for _ in range(h)]
+
+    # 1. Subtle twinkling .dur starfield
+    for sx, sy, phase in stars:
+        if sx < w and sy < h:
+            tw = (frame_idx // 4 + phase) % 5
+            ch[sy][sx] = '.' if tw < 3 else ('+' if tw == 3 else '*')
+            fg[sy][sx] = DIM if tw < 3 else MID
+
+    # 2. Centered ASCII-art scene (door frame in MID, cat in bright WHITE)
+    ah = len(art)
+    aw = max(len(line) for line in art)
+    ox = (w - aw) // 2
+    oy = (h - ah) // 2
+    door_chars = set('╔╗╚╝═║╩┌┐└┘─│')
+
+    for r, line in enumerate(art):
+        y = oy + r
+        if not (0 <= y < h):
+            continue
+        for c, glyph in enumerate(line):
+            x = ox + c
+            if glyph != ' ' and 0 <= x < w:
+                ch[y][x] = glyph
+                fg[y][x] = MID if glyph in door_chars else WHITE
+
+    return _serialize(ch, fg, w, h)
+
+
+def run_startup(seconds=5.0, manage_picom=True):
+    seconds = max(1.0, float(seconds))
+    had_picom = False
+    hidden_overlays = []
+    if manage_picom:
+        hidden_overlays = _hide_overlays()
+        had_picom = _picom_running()
+        if had_picom:
+            _stop_picom()
+
+    skipped = False
+
+    def _on_signal(_signum, _frame):
+        nonlocal skipped
+        skipped = True
+
+    signal.signal(signal.SIGTERM, _on_signal)
+    signal.signal(signal.SIGINT, _on_signal)
+    signal.signal(signal.SIGHUP, _on_signal)
+
+    stdin_fd = sys.stdin.fileno() if sys.stdin.isatty() else None
+    old_term = termios.tcgetattr(stdin_fd) if stdin_fd is not None else None
+
+    try:
+        if stdin_fd is not None:
+            tty.setcbreak(stdin_fd)
+        sys.stdout.write('\x1b[?1049h\x1b[?25l\x1b[2J')
+        sys.stdout.flush()
+
+        rng = random.Random(7)
+        cols, rows = shutil.get_terminal_size((80, 24))
+        rows = max(1, rows)
+        stars = [(rng.randrange(max(cols, 240)), rng.randrange(max(rows, 70)), rng.randrange(5))
+                 for _ in range(70)]
+
+        start = time.monotonic()
+        frame_idx = 0
+
+        while not skipped:
+            elapsed = time.monotonic() - start
+            if elapsed >= seconds:
+                break
+
+            cols, rows = shutil.get_terminal_size((80, 24))
+            p = elapsed / seconds
+            # 5.0s pacing: 0.45s CRT power-on -> 1.35s door opening -> 3.2s cat waving hello
+            if p < 0.09:
+                frame = render_poweron_frame(cols, rows, p / 0.09)
+            elif p < 0.36:
+                idx = min(len(DOOR_OPENING) - 1, int(((p - 0.09) / 0.27) * len(DOOR_OPENING)))
+                frame = render_scene_frame(cols, rows, DOOR_OPENING[idx], frame_idx, stars)
+            else:
+                art = DOOR_CAT_WAVE[(frame_idx // 3) % len(DOOR_CAT_WAVE)]
+                frame = render_scene_frame(cols, rows, art, frame_idx, stars)
+
+            sys.stdout.write(frame)
+            sys.stdout.flush()
+            frame_idx += 1
+
+            next_t = start + frame_idx / FPS
+            wait = max(0.0, next_t - time.monotonic())
+            if stdin_fd is not None:
+                ready, _, _ = select.select([stdin_fd], [], [], wait)
+                if ready:
+                    ch = os.read(stdin_fd, 1)
+                    if ch in (b'', b'\x1b', b'q', b'Q', b' ', b'\r', b'\n', b'\x03'):
+                        skipped = True
+                        break
+            else:
+                time.sleep(wait)
+    finally:
+        if old_term is not None and stdin_fd is not None:
+            termios.tcsetattr(stdin_fd, termios.TCSADRAIN, old_term)
+        sys.stdout.write('\x1b[0m\x1b[?25h\x1b[?1049l')
+        sys.stdout.flush()
+        if manage_picom:
+            if had_picom:
+                _start_picom()
+            if hidden_overlays:
+                _restore_overlays(hidden_overlays)
+
+    return 0
+
+
+def launch_fullscreen(seconds=5.0, manage_picom=True):
+    """Hide overlays & stop picom, play startup cat animation in fullscreen Alacritty, then restore."""
+    had_picom = False
+    hidden_overlays = []
+    if manage_picom:
+        hidden_overlays = _hide_overlays()
+        had_picom = _picom_running()
+        if had_picom:
+            _stop_picom()
+
+    subprocess.run(
+        ['bspc', 'rule', '-a', 'StartupCat', '-o',
+         'state=fullscreen', 'layer=above', 'focus=on', 'border=off'],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    self_path = str(Path(__file__).resolve())
+    cmd = [
+        'alacritty',
+        '--class', 'StartupCat,StartupCat',
+        '-T', 'Startup Cat',
+        '-o', 'window.startup_mode="Fullscreen"',
+        '-o', 'window.padding.x=0',
+        '-o', 'window.padding.y=0',
+        '-o', 'window.opacity=1.0',
+        '-o', 'colors.primary.background="#000000"',
+        '-o', 'colors.primary.foreground="#eeeeee"',
+        '-e', self_path, '--seconds', str(seconds), '--no-picom',
+    ]
+
+    proc = None
+
+    def _on_signal(_signum, _frame):
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+
+    signal.signal(signal.SIGTERM, _on_signal)
+    signal.signal(signal.SIGINT, _on_signal)
+    signal.signal(signal.SIGHUP, _on_signal)
+
+    try:
+        proc = subprocess.Popen(cmd)
+        proc.wait()
+    except OSError:
+        pass
+    finally:
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+        if manage_picom:
+            if had_picom:
+                _start_picom()
+            if hidden_overlays:
+                _restore_overlays(hidden_overlays)
+    return 0
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description='Fullscreen pixel cat startup animation')
+    ap.add_argument('--seconds', type=float, default=5.0, help='Total duration in seconds (default: 5)')
+    ap.add_argument('--preview', action='store_true', help='Preview in current terminal without touching picom')
+    ap.add_argument('--no-picom', action='store_true', help='Do not stop/restart picom or overlays')
+    ap.add_argument('--launch', action='store_true', help='Launch inside fullscreen alacritty')
+    args = ap.parse_args(argv)
+
+    manage_picom = not (args.preview or args.no_picom)
+    if args.launch:
+        return launch_fullscreen(args.seconds, manage_picom=manage_picom)
+    return run_startup(args.seconds, manage_picom=manage_picom)
+
+
+if __name__ == '__main__':
+    sys.exit(main())

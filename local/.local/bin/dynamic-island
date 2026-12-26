@@ -44,7 +44,7 @@ OSD_MS = 1500
 LOW_BATTERY = (10, 20)
 SAFE_SHUTDOWN = Path(__file__).resolve().with_name('safe-shutdown')
 SHUTDOWN_COUNTDOWN = Path(__file__).resolve().with_name('shutdown-countdown')
-OFF_COUNTDOWN_SEC = 9
+OFF_COUNTDOWN_SEC = 10
 SPRING_STIFFNESS = 280.0
 SPRING_DAMPING = 30.0  # near critical (2*sqrt(stiffness) = 33): no overshoot, so the backdrop never outgrows the content
 LEAVE_DELAY_MS = 180
@@ -1587,14 +1587,17 @@ class DynamicIsland:
         left = None if self.off_at is None else math.ceil(self.off_at - time.monotonic())
         if left is not None and 0 < left <= OFF_COUNTDOWN_SEC and not self._off_anim_started:
             self._off_anim_started = True
+            self.set_visible(False)
             self._off_anim = subprocess.Popen(
-                [str(SHUTDOWN_COUNTDOWN), '--launch', '--seconds', str(left)],
+                [str(SHUTDOWN_COUNTDOWN), '--launch', '--seconds', str(left), '--keep-picom-off'],
                 start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if left is not None and left <= 0:
             self.off_at = left = None
             self._off_anim = None
+            was_anim = self._off_anim_started
             self._off_anim_started = False
-            self.peek('󰐥', 'Closing apps, then shutting down', ms=5000, urgent=True)
+            if not was_anim:
+                self.peek('󰐥', 'Closing apps, then shutting down', ms=5000, urgent=True)
             subprocess.Popen([str(SAFE_SHUTDOWN)], start_new_session=True,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if left != self.off_shown:
@@ -1607,7 +1610,7 @@ class DynamicIsland:
             else:
                 self.off_btn.add_css_class('rec-on')
                 self.ctx_pill.set_visible(False)
-                if left == 60 or left <= 10:
+                if not self._off_anim_started and (left == 60 or left <= 10):
                     self.peek('󰐥', f'Shutting down in {left} s', urgent=True)
             self._fit_pills()
         return self.off_at is not None

@@ -289,7 +289,7 @@ class DynamicIslandTests(unittest.TestCase):
 
     def test_shutdown_countdown_runs_the_script_once_and_can_be_cancelled(self):
         app = MODULE['DynamicIsland']()
-        for name in ('off_pill', 'off_btn', 'ctx_pill', 'peek', '_fit_pills'):
+        for name in ('off_pill', 'off_btn', 'ctx_pill', 'peek', '_fit_pills', 'set_visible'):
             setattr(app, name, mock.MagicMock())
         anim_proc = mock.MagicMock()
         anim_proc.poll.return_value = None
@@ -308,7 +308,7 @@ class DynamicIslandTests(unittest.TestCase):
             # <= 6s left launches the fullscreen pixel countdown once
             self.assertEqual(popen.call_count, 1)
             self.assertEqual(popen.call_args.args[0],
-                             [str(MODULE['SHUTDOWN_COUNTDOWN']), '--launch', '--seconds', '5'])
+                             [str(MODULE['SHUTDOWN_COUNTDOWN']), '--launch', '--seconds', '5', '--keep-picom-off'])
             now.return_value = 204.9
             self.assertTrue(app._update_off())
             self.assertEqual(popen.call_count, 1)
