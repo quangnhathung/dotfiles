@@ -9,26 +9,30 @@ MODULE = runpy.run_path(str(ROOT / 'local/.local/bin/window-bubble'))
 
 
 class WindowBubbleTests(unittest.TestCase):
-    def test_add_appends_until_full_then_swaps_the_selected(self):
-        add = MODULE['add_slot']
-        self.assertEqual(add([], 0, 'a'), (['a'], 0, None))
-        self.assertEqual(add(list('abcd'), 1, 'e'), (list('abcde'), 4, None))
-        self.assertEqual(add(list('abcde'), 2, 'f'), (list('abfde'), 2, 'c'))
-
-    def test_every_slot_gets_its_own_row(self):
-        for count in range(1, 6):
+    def test_each_shown_row_holds_one_window(self):
+        for count in range(1, 13):
             first, last = MODULE['rows'](count)
             for pos in range(-count, 2 * count):
-                shown = sorted(MODULE['ring'](i, pos, count) for i in range(count))
-                self.assertEqual(shown, list(range(first, last + 1)))
+                shown = [MODULE['ring'](i, pos, count) for i in range(count)]
+                self.assertEqual(sorted(d for d in shown if first <= d <= last), list(range(first, last + 1)))
+
+    def test_rail_is_235px_and_icons_stay_inside_without_touching(self):
+        reach, spread, radius = MODULE['REACH'], MODULE['spread'], MODULE['icon_radius']
+        self.assertEqual(MODULE['rows'](40), (-2, 2))
+        self.assertEqual(2 * reach[2], 235)
+        for d in range(3):
+            self.assertLessEqual(spread(d) + radius(d), reach[d])
+            self.assertEqual(spread(-d), -spread(d))
+        for d in range(2):
+            self.assertGreater(spread(d + 1) - spread(d), radius(d) + radius(d + 1))
 
     def test_rail_stays_on_screen(self):
-        for count in range(1, 6):
+        for count in range(1, 9):
             first, last = MODULE['rows'](count)
-            for y in (0, 38, 540, 1042, 1080):
+            for y in (0, 47, 540, 1033, 1080):
                 centre = y + MODULE['rail_shift'](y, count, 1080)
-                self.assertGreaterEqual(centre + (first - 0.5) * MODULE['STEP'], 0)
-                self.assertLessEqual(centre + (last + 0.5) * MODULE['STEP'], 1080)
+                self.assertGreaterEqual(centre - MODULE['REACH'][-first], 0)
+                self.assertLessEqual(centre + MODULE['REACH'][last], 1080)
         self.assertEqual(MODULE['rail_shift'](540, 5, 1080), 0)
 
     def test_opened_window_never_covers_the_bubble(self):

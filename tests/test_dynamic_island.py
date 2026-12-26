@@ -228,7 +228,7 @@ class DynamicIslandTests(unittest.TestCase):
         app.peek, app._update_notifications = mock.Mock(), mock.Mock()
         first = app.notify('Chrome', 0, 'Zalo', '<b>chào</b>\nbạn', ['default'])
         self.assertEqual(app.peek.call_args.args[1], 'Zalo · chào bạn')
-        self.assertEqual(app._popup, (first, True))
+        self.assertEqual(app._popup, (first, True, 'Chrome', 'chào'))
         self.assertEqual(app.notify('Chrome', first, 'Zalo'), first)
         app.peek.reset_mock()
         app.dnd = True
@@ -238,11 +238,45 @@ class DynamicIslandTests(unittest.TestCase):
         app.notify('x', 0, 'Khẩn', urgent=True)
         app.peek.assert_called_once()
 
+    def test_notification_stays_open_until_it_leaves_the_row(self):
+        app = MODULE['DynamicIsland']()
+        app._update_notifications, app._emit = mock.Mock(), mock.Mock()
+        app._set_glow, app._show_top, app.peek = mock.Mock(), mock.Mock(), mock.Mock()
+        requested = mock.Mock()
+        with mock.patch.dict(app.notify.__globals__, watch_activation=lambda: requested), \
+                mock.patch.object(MODULE['threading'], 'Thread') as thread:
+            first = app.notify('Google Chrome', 0, 'An', 'chat.zalo.me\n\nhi', ['default'])
+            app._end_peek()  # Chrome forgets a closed notification, so a time-out must not close it
+            app._emit.assert_not_called()
+            app._on_latest_click()
+            app._emit.assert_called_once_with('ActionInvoked', '(us)', first, 'default')
+            self.assertEqual(thread.call_args.kwargs['args'], ('Google Chrome', 'chat.zalo.me', requested))
+            app._emit.reset_mock()
+            app.notify('kew', 0, 'Song')
+            app._emit.assert_called_once_with('NotificationClosed', '(uu)', first, 1)
+
+    def test_window_picked_for_a_notification(self):
+        pick = MODULE['pick_window']
+        youtube, zalo, chrome = (1, '"YouTube"', True), (2, '"Zalo"', False), (3, '"Notion - Google Chrome"', False)
+        self.assertEqual(pick([youtube, zalo, chrome], 'chat.zalo.me', 3), 2)
+        self.assertEqual(pick([youtube, (2, '"Zalo"', True), chrome], 'chat.zalo.me', 3), 2)
+        self.assertEqual(pick([youtube, zalo, chrome], 'example.com', 3), 3)
+        self.assertEqual(pick([youtube, zalo], 'example.com', 9), 2)  # not the one in the bubble
+        self.assertIsNone(pick([], '', None))
+
+    def test_requested_window_wins_and_leaves_the_bubble(self):
+        focus = MODULE['focus_app_window']
+        for hidden, expected in (('0x07\n', [['bspc', 'node', '0x7', '-g', 'hidden=off'], ['bspc', 'node', '0x7', '-f']]),
+                                 ('', [])):
+            with mock.patch.object(MODULE['subprocess'], 'run', return_value=mock.Mock(stdout=hidden)) as run:
+                self.assertTrue(focus('Google Chrome', '', lambda: 7))
+            self.assertEqual([c.args[0] for c in run.call_args_list if c.args[0][1] == 'node'], expected)
+
     def test_apply_status_runs_every_widget_update(self):
         app = MODULE['DynamicIsland']()
         for name in ('wifi vol bat ram swap kew_full'.split()):
             setattr(app, f'{name}_label', mock.MagicMock())
-        for name in 'ctx rec mic cam timer dnd'.split():
+        for name in 'ctx off rec mic cam timer dnd'.split():
             setattr(app, f'{name}_pill', mock.MagicMock(get_visible=mock.Mock(return_value=False)))
         for name in 'mic rec cam_exp kew_play'.split():
             setattr(app, f'{name}_btn', mock.MagicMock())
@@ -252,6 +286,74 @@ class DynamicIslandTests(unittest.TestCase):
         app._apply_status(False, False, False, False, False, '', False, False, '',
                           50, False, 40, 0, True, 30, False, '2', 'Code')
         app.ctx_pill.set_text.assert_called_with('2 · Code')
+
+    def test_shutdown_countdown_runs_the_script_once_and_can_be_cancelled(self):
+        app = MODULE['DynamicIsland']()
+        for name in ('off_pill', 'off_btn', 'ctx_pill', 'peek', '_fit_pills', 'set_visible'):
+            setattr(app, name, mock.MagicMock())
+        anim_proc = mock.MagicMock()
+        anim_proc.poll.return_value = None
+        with mock.patch.object(MODULE['time'], 'monotonic') as now, \
+                mock.patch.object(MODULE['GLib'], 'timeout_add') as tick, \
+                mock.patch.object(MODULE['subprocess'], 'Popen', return_value=anim_proc) as popen:
+            now.return_value = 100.0
+            app.schedule_off(30)
+            app.off_pill.set_text.assert_called_with('󰐥  30 s')
+            popen.assert_not_called()
+            app.on_off_button()
+            now.return_value = 200.0
+            self.assertFalse(app._update_off())
+            popen.assert_not_called()
+            app.schedule_off(5)
+            # <= 6s left launches the fullscreen pixel countdown once
+            self.assertEqual(popen.call_count, 1)
+            self.assertEqual(popen.call_args.args[0],
+                             [str(MODULE['SHUTDOWN_COUNTDOWN']), '--launch', '--seconds', '5', '--keep-picom-off'])
+            now.return_value = 204.9
+            self.assertTrue(app._update_off())
+            self.assertEqual(popen.call_count, 1)
+            now.return_value = 205.0
+            self.assertFalse(app._update_off())
+            self.assertFalse(app._update_off())
+            self.assertEqual(popen.call_count, 2)
+            self.assertEqual(popen.call_args.args[0], [str(MODULE['SAFE_SHUTDOWN'])])
+            self.assertEqual(tick.call_count, 2)
+
+            # Closing the countdown terminal early (e.g. Esc/q) cancels the shutdown
+            anim_proc.poll.return_value = None
+            app.schedule_off(6)
+            anim_proc.poll.return_value = 0  # alacritty exits 0 even when child is cancelled
+            now.return_value = 207.0        # > 0.5s still left
+            self.assertFalse(app._update_off())
+            self.assertIsNone(app.off_at)
+
+    def test_missed_leave_event_still_collapses_the_island(self):
+        def island(pointer):
+            app = MODULE['DynamicIsland']()
+            for name in ('hover', 'x11', 'clock_label', 'date_label', 'raise_window', 'animate'):
+                setattr(app, name, mock.MagicMock())
+            app.visible = app._probing = True
+            app._last_window_pos = (585, 0, 750, 244)
+            app.hover.contains_pointer.return_value = True  # GTK never noticed the pointer leaving
+            app.x11.pointer.return_value = pointer
+            return app
+
+        with mock.patch.object(MODULE['GLib'], 'timeout_add', return_value=1):
+            for pointer, leaves in (((960, 20), False), ((960, 147), False), ((960, 148), True), ((584, 20), True)):
+                app = island(pointer)
+                app.on_enter()
+                app._auto_expand()
+                app.refresh_status()
+                self.assertEqual(app.leave_timer is not None, leaves, pointer)
+            app = island((960, 700))
+            app.set_expanded(True)  # opened by a command: stays until the pointer has visited it
+            app.refresh_status()
+            self.assertIsNone(app.leave_timer)
+            # Collapsed again while GTK still thinks the pointer is inside: moving over it must open it.
+            for pointer, opens in (((960, 20), True), ((960, 42), False), ((960, 700), False)):
+                app = island(pointer)
+                app._on_motion()
+                self.assertEqual(app.enter_timer is not None, opens, pointer)
 
     def test_probe_worker_failure_does_not_freeze_status(self):
         app = MODULE['DynamicIsland']()
@@ -362,6 +464,12 @@ class WaveAndTrayTests(unittest.TestCase):
         levels = MODULE['spectrum'](tone)
         self.assertEqual(levels.index(max(levels)), 6)
         self.assertEqual(max(MODULE['spectrum']([0] * 320)), 0)
+
+    def test_shutdown_seconds(self):
+        parse = MODULE['parse_seconds']
+        self.assertEqual([parse(t) for t in ('1', ' 90 ', '45s', '86400')], [1, 90, 45, 86400])
+        for bad in ('', None, '0', '86401', '-5', '10 min', '1.5', 'abc'):
+            self.assertIsNone(parse(bad), bad)
 
     def test_tray_ignores_duplicates_and_keeps_five(self):
         add = MODULE['add_to_tray']

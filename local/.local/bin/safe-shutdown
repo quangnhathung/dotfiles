@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Close every app so it can save its state, then power off.
+# Stops, with the machine still on, if pacman is running or a window refuses to close (unsaved work).
+# Usage: safe-shutdown [--dry-run]
+set -u
+
+dir=$(dirname "$(readlink -f "$0")")
+wait_s=${SAFE_SHUTDOWN_WAIT:-20}
+# Apps that save their session when their main process is told to quit (names as in /proc/PID/comm).
+apps='chrome|chromium|code|electron|discord|Discord|telegram-deskto|Telegram|obsidian|firefox|spotify|slack'
+
+# The terminal this was typed in is closed too: carry on in a session of our own.
+case ${1-} in
+  --dry-run | --detached) ;;
+  *) exec setsid -f "$0" --detached ;;
+esac
+
+windows() { bspc query -N -n .window 2>/dev/null; }
+
+# Main processes only: killing Chrome's helpers one by one would look like a crash to it.
+main_pids() {
+  local pid
+  for pid in $(pgrep -u "$UID" -x "$apps"); do
+    [[ $(ps -o comm= -p "$(ps -o ppid= -p "$pid" | tr -d ' ')") =~ ^($apps)$ ]] || echo "$pid"
+  done
+}
+
+abort() {
+  notify-send -u critical 'Shutdown stopped' "$1"
+  "$dir/window-bubble" --release-all >/dev/null 2>&1 &  # a kept window may be the one asking to save
+  pgrep -x picom >/dev/null || setsid -f picom --config "$HOME/.config/picom/picom.conf" >/dev/null 2>&1
+  for wid in $(xdotool search --name '^(DynamicIsland|IslandCat|WindowBubble|MacDock)' 2>/dev/null); do
+    xdotool windowmap "$wid" 2>/dev/null || true
+  done
+  exit 1
+}
+
+pgrep -x pacman >/dev/null && abort 'pacman is running; try again when it is done.'
+
+mapfile -t pids < <(main_pids)
+mapfile -t others < <(
+  for id in $(windows); do
+    [[ " ${pids[*]} " == *" $(xdotool getwindowpid "$id" 2>/dev/null) "* ]] || echo "$id"
+  done
+)
+
+if [[ ${1-} == --dry-run ]]; then
+  for pid in "${pids[@]}"; do echo "quit   $pid $(ps -o comm= -p "$pid")"; done
+  for id in "${others[@]}"; do echo "close  $id $(xdotool getwindowname "$id")"; done
+  echo 'then   systemctl poweroff'
+  exit 0
+fi
+
+((${#pids[@]})) && kill -TERM "${pids[@]}" 2>/dev/null
+for id in "${others[@]}"; do bspc node "$id" -c; done
+"$dir/kew-ui" --stop >/dev/null 2>&1
+
+alive() { ((${#pids[@]})) && kill -0 "${pids[@]}" 2>/dev/null; }
+for ((i = 0; i < wait_s * 5; i++)); do
+  [[ -z $(windows) ]] && ! alive && break
+  sleep 0.2
+done
+
+left=$(for id in $(windows); do xdotool getwindowname "$id"; done)
+[[ -n $left ]] && abort "Still open, maybe with unsaved work: $left"
+
+sync
+systemctl poweroff || abort 'systemd refused to power off.'

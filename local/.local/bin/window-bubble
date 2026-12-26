@@ -1,5 +1,5 @@
 #!/usr/bin/python
-"""Chat-head style bubble that keeps up to 5 running windows at hand on every workspace."""
+"""Chat-head style bubble that keeps running windows at hand on every workspace."""
 import ctypes as C
 import json
 import math
@@ -12,8 +12,8 @@ import threading
 import time
 
 TITLE = 'WindowBubble'
-MAX_SLOTS = 5
-RADIUS, STEP, RAIL_W = 30, 60, 64
+RADIUS, RAIL_W = 30, 64
+REACH = (34, 80, 117.5)       # from the selected icon to the rail end with 0, 1 or 2 rows on that side: 235 px in all
 EDGE = 47                     # bubble centre to screen edge
 CANVAS_W, CANVAS_H = 560, 640  # the bubble sits in the middle, so the rail can open up, down or sideways
 DROP_RADIUS = 52
@@ -37,27 +37,30 @@ def save_json(path, value):
     tmp.replace(path)
 
 
-def add_slot(slots, selected, item, limit=MAX_SLOTS):
-    """Return (slots, selected, evicted): a full bubble swaps out the selected window."""
-    if len(slots) < limit:
-        return [*slots, item], len(slots), None
-    return [*slots[:selected], item, *slots[selected + 1:]], selected, slots[selected]
-
-
 def ring(index, pos, count):
     """Signed rows between an item and the selected spot, the short way round the loop."""
     return (index - pos + count / 2) % count - count / 2
 
 
 def rows(count):
-    """First and last row shown around the selected one."""
-    return -(count // 2), (count - 1) // 2
+    """First and last row shown around the selected one; scrolling brings up the rest."""
+    return -min(2, count // 2), min(2, (count - 1) // 2)
+
+
+def spread(d):
+    """Pixels from the selected icon to the one d rows away; the outer rows are smaller and closer."""
+    return math.copysign(56 * min(1, abs(d)) + 42 * max(0, abs(d) - 1), d)
+
+
+def icon_radius(d):
+    d = abs(d)
+    return RADIUS - (RADIUS - 20) * d if d < 1 else max(12, 20 - 5 * (d - 1))
 
 
 def rail_shift(y, count, height):
     """How far the rail moves from the bubble to stay on screen."""
     first, last = rows(count)
-    low, high = (0.5 - first) * STEP + 6, height - (last + 0.5) * STEP - 6
+    low, high = REACH[-first] + 6, height - REACH[last] - 6
     return max(low, min(high, y)) - y
 
 
@@ -314,13 +317,11 @@ def main():
             if index is not None:  # the opened window was dragged back
                 self.collapse()
                 return
-            self.slots, self.selected, evicted = add_slot(self.slots, self.selected, slot)
-            self.select(self.selected)
+            self.slots.append(slot)
+            self.select(len(self.slots) - 1)
             self.save()  # before hiding: a crash in between must not lose the window
             bspc('node', hex(slot['id']), '-g', 'sticky=off')
             bspc('node', hex(slot['id']), '-g', 'hidden=on')
-            if evicted:
-                self.put_back(evicted)
             self.changed()
 
         def open(self, index):
@@ -339,8 +340,10 @@ def main():
             bspc('node', wid, '-d', 'focused')
             bspc('node', wid, '-t', 'floating')
             bspc('node', wid, '-l', 'above')
-            set_geometry(slot['id'], geo.x + x, geo.y + y, w, h)
+            # Appear on the bubble, then move: picom's zoom makes the window grow out of it.
+            set_geometry(slot['id'], *self.over_bubble(w, h), w, h)
             bspc('node', wid, '-g', 'hidden=off')
+            set_geometry(slot['id'], geo.x + x, geo.y + y, w, h)
             bspc('node', wid, '-g', 'sticky=on')
             bspc('node', wid, '-f')
             self.changed()
@@ -350,9 +353,18 @@ def main():
             if self.opened is None:
                 return
             wid, self.opened = hex(self.opened), None
+            rect = get_geometry(int(wid, 16))
+            if rect:
+                w, h = rect[2:]
+                set_geometry(int(wid, 16), *self.over_bubble(w, h), w, h)
+                time.sleep(0.12)  # let picom slide it towards the bubble before the fade-out
             bspc('node', wid, '-g', 'sticky=off')
             bspc('node', wid, '-g', 'hidden=on')
             self.changed()
+
+        def over_bubble(self, w, h):
+            """Top-left corner that centres a window of this size on the bubble."""
+            return round(self.goal['x'] - w / 2), round(self.goal['y'] - h / 2)
 
         def put_back(self, slot):
             """Return a window to the current workspace the way it was."""
@@ -362,9 +374,8 @@ def main():
             bspc('node', wid, '-g', 'sticky=off')
             bspc('node', wid, '-d', 'focused')
             bspc('node', wid, '-l', slot['layer'])
+            set_geometry(slot['id'], *slot['rect'])  # also for tiled ones: floating them later must not land on the edge
             bspc('node', wid, '-t', slot['state'])
-            if slot['state'] == 'floating':
-                set_geometry(slot['id'], *slot['rect'])
             bspc('node', wid, '-g', 'hidden=off')
             bspc('node', wid, '-f')
 
@@ -523,8 +534,8 @@ def main():
         def rail_box(self):
             """Rail rectangle on the canvas."""
             first, last = rows(len(self.slots))
-            top = CANVAS_H / 2 + self.shift() + (first - 0.5) * STEP
-            return CANVAS_W / 2 - RAIL_W / 2, top, RAIL_W, (last - first + 1) * STEP
+            top = CANVAS_H / 2 + self.shift() - REACH[-first]
+            return CANVAS_W / 2 - RAIL_W / 2, top, RAIL_W, REACH[-first] + REACH[last]
 
         def update_region(self):
             surface = self.window.get_surface()
@@ -544,7 +555,9 @@ def main():
             x, y = x - self.now['x'] + CANVAS_W / 2, y - self.now['y'] + CANVAS_H / 2
             if not (left <= x < left + width and top <= y < top + height):
                 return None
-            return (int((y - top) // STEP) + rows(len(self.slots))[0] + self.selected) % len(self.slots)
+            y -= CANVAS_H / 2 + self.shift()
+            first, last = rows(len(self.slots))
+            return (min(range(first, last + 1), key=lambda d: abs(spread(d) - y)) + self.selected) % len(self.slots)
 
         def set_expanded(self, expanded):
             if expanded == self.expanded:
@@ -731,7 +744,7 @@ def main():
         def draw(self, _area, cr, width, height):
             cx, cy, count = width / 2, height / 2, len(self.slots)
             rail, grow = self.now['rail'], 1 + self.now['grow']
-            blue, peach = (0.537, 0.706, 0.980), (0.980, 0.702, 0.529)
+            blue = (0.537, 0.706, 0.980)
             hot = self.drag and self.drag['hot']
             if not count:  # empty drop target
                 cr.arc(cx, cy, RADIUS * grow, 0, 2 * math.pi)
@@ -763,30 +776,21 @@ def main():
             for i in order:
                 slot, d = self.slots[i], ring(i, self.now['pos'], count)
                 near = max(0.0, 1 - abs(d))
-                alpha = max(near, rail * (edge_fade if abs(d) > (count - 1) / 2 else 1))
+                fade = max(0.0, 1 - (d / 2.5) ** 2)  # towards both ends of the rail
+                alpha = max(near, rail * fade * (edge_fade if abs(d) > (count - 1) / 2 else 1))
                 if alpha < 0.02:
                     continue
-                x, y = cx, cy + (shift + d * STEP) * rail
+                x, y = cx, cy + (shift + spread(d)) * rail
                 if slot['id'] == ejecting:
                     x += self.press['at'][0] - self.press['x']
                     x = max(24, min(width - 24, x))
                     y += self.press['at'][1] - self.press['y']
                 accent = blue if slot['id'] == self.opened else None
                 if hot and near > 0.5:
-                    accent = peach if count == MAX_SLOTS else blue  # peach: this one will be swapped out
-                self.circle(cr, x, y, (20 + (RADIUS - 20) * near) * (grow if near > 0.5 else 1), slot, alpha, accent)
+                    accent = blue
+                self.circle(cr, x, y, icon_radius(d) * (grow if near > 0.5 else 1), slot, alpha, accent)
                 if rail > 0.5 and near > 0.5 and not ejecting:
                     self.label(cr, self.titles.get(slot['id'], slot['cls']), cx, y, (rail - 0.5) * 2)
-            if count > 1 and rail < 0.5:
-                x, y = cx + RADIUS * 0.72 * grow, cy - RADIUS * 0.72 * grow
-                cr.new_sub_path()
-                cr.arc(x, y, 9, 0, 2 * math.pi)
-                cr.set_source_rgba(*blue, 1 - 2 * rail)
-                cr.fill()
-                layout, w, h = self.text(cr, str(count), 8)
-                cr.set_source_rgba(0.067, 0.067, 0.106, 1 - 2 * rail)
-                cr.move_to(x - w / 2, y - h / 2)
-                PangoCairo.show_layout(cr, layout)
 
         def label(self, cr, value, cx, y, alpha):
             layout, w, h = self.text(cr, value, 11)
