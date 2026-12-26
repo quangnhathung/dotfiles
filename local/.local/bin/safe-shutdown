@@ -28,7 +28,10 @@ main_pids() {
 abort() {
   notify-send -u critical 'Shutdown stopped' "$1"
   "$dir/window-bubble" --release-all >/dev/null 2>&1 &  # a kept window may be the one asking to save
-  pgrep -x picom >/dev/null || picom --config "$HOME/.config/picom/picom.conf" >/dev/null 2>&1 &
+  pgrep -x picom >/dev/null || setsid -f picom --config "$HOME/.config/picom/picom.conf" >/dev/null 2>&1
+  for wid in $(xdotool search --name '^(DynamicIsland|IslandCat|WindowBubble|MacDock)' 2>/dev/null); do
+    xdotool windowmap "$wid" 2>/dev/null || true
+  done
   exit 1
 }
 
