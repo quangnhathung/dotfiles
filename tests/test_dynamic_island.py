@@ -312,6 +312,34 @@ class DynamicIslandTests(unittest.TestCase):
             self.assertEqual(popen.call_args.args[0], [str(MODULE['SAFE_SHUTDOWN'])])
             self.assertEqual(tick.call_count, 2)
 
+    def test_missed_leave_event_still_collapses_the_island(self):
+        def island(pointer):
+            app = MODULE['DynamicIsland']()
+            for name in ('hover', 'x11', 'clock_label', 'date_label', 'raise_window', 'animate'):
+                setattr(app, name, mock.MagicMock())
+            app.visible = app._probing = True
+            app._last_window_pos = (585, 0, 750, 244)
+            app.hover.contains_pointer.return_value = True  # GTK never noticed the pointer leaving
+            app.x11.pointer.return_value = pointer
+            return app
+
+        with mock.patch.object(MODULE['GLib'], 'timeout_add', return_value=1):
+            for pointer, leaves in (((960, 20), False), ((960, 147), False), ((960, 148), True), ((584, 20), True)):
+                app = island(pointer)
+                app.on_enter()
+                app._auto_expand()
+                app.refresh_status()
+                self.assertEqual(app.leave_timer is not None, leaves, pointer)
+            app = island((960, 700))
+            app.set_expanded(True)  # opened by a command: stays until the pointer has visited it
+            app.refresh_status()
+            self.assertIsNone(app.leave_timer)
+            # Collapsed again while GTK still thinks the pointer is inside: moving over it must open it.
+            for pointer, opens in (((960, 20), True), ((960, 42), False), ((960, 700), False)):
+                app = island(pointer)
+                app._on_motion()
+                self.assertEqual(app.enter_timer is not None, opens, pointer)
+
     def test_probe_worker_failure_does_not_freeze_status(self):
         app = MODULE['DynamicIsland']()
         app._probing = True
