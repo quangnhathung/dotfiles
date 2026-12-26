@@ -420,19 +420,77 @@ def app_matches(app, wm_class):
     return bool(a and c and (a in c or c in a))
 
 
-def focus_app_window(app):
-    """Raise the first window whose WM_CLASS matches the app name, switching workspace if needed."""
+def pick_window(windows, site, focused):
+    """Best of one app's windows [(id, title, hidden)]: named like the site, else focused, else not in the bubble."""
+    def rank(window):
+        wid, title, hidden = window
+        named = any(len(word) > 3 and word in site for word in re.findall(r'\w+', title.casefold()))
+        return not named, wid != focused, hidden
+    return min(windows, key=rank)[0] if windows else None
+
+
+def watch_activation():
+    """Start listening for _NET_ACTIVE_WINDOW requests; the returned function waits for one and gives its window id.
+
+    An app that opens its notification asks for the exact window this way, but bspwm ignores it for a hidden one.
+    """
+    lib, dpy = _load_x11()
+    if not lib:
+        return lambda: None
+    lib.XDefaultRootWindow.argtypes = lib.XPending.argtypes = [ctypes.c_void_p]
+    lib.XDefaultRootWindow.restype = lib.XInternAtom.restype = ctypes.c_ulong
+    lib.XInternAtom.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int]
+    lib.XSelectInput.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_long]
+    lib.XSync.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    lib.XNextEvent.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    atom = lib.XInternAtom(dpy, b'_NET_ACTIVE_WINDOW', 0)
+    lib.XSelectInput(dpy, lib.XDefaultRootWindow(dpy), 1 << 19)  # SubstructureNotifyMask
+    lib.XSync(dpy, 0)
+
+    def wait(seconds=1.5):
+        event = (ctypes.c_long * 24)()  # XClientMessageEvent: type, serial, send_event, display, window, message_type
+        end = time.monotonic() + seconds
+        try:
+            while time.monotonic() < end:
+                while lib.XPending(dpy):
+                    lib.XNextEvent(dpy, event)
+                    if event[0] & 0xffffffff == 33 and event[5] == atom:  # ClientMessage
+                        return event[4]
+                time.sleep(0.02)
+            return None
+        finally:
+            lib.XCloseDisplay(dpy)
+    return wait
+
+
+def focus_app_window(app, site='', requested=lambda: None):
+    """Show the window the app requested, else its best match by WM_CLASS, switching workspace if needed."""
+    def query(selector):
+        out = subprocess.run(['bspc', 'query', '-N', '-n', selector], capture_output=True, text=True, timeout=1).stdout
+        return [int(wid, 16) for wid in out.split()]
+
     try:
-        for wid in subprocess.check_output(['bspc', 'query', '-N', '-n', '.window'], text=True, timeout=1).split():
-            out = subprocess.check_output(['xprop', '-id', wid, 'WM_CLASS'], text=True,
-                                          stderr=subprocess.DEVNULL, timeout=0.4)
-            if any(app_matches(app, name) for name in re.findall(r'"([^"]*)"', out)):
-                subprocess.run(['bspc', 'node', wid, '-g', 'hidden=off'], check=False)
-                subprocess.run(['bspc', 'node', wid, '-f'], check=False)
-                return True
+        target = requested()
+        hidden = query('.window.hidden')
+        if target is None:
+            windows = []
+            for wid in query('.window'):
+                out = subprocess.run(['xprop', '-id', str(wid), 'WM_CLASS', '_NET_WM_NAME'], capture_output=True,
+                                     text=True, errors='replace', timeout=0.4).stdout
+                wm_class, _, title = out.partition('\n')
+                if any(app_matches(app, name) for name in re.findall(r'"([^"]*)"', wm_class)):
+                    windows.append((wid, title.partition(' = ')[2], wid in hidden))
+            target = pick_window(windows, site, next(iter(query('focused')), None))
+            if target is None:
+                return False
+        elif target not in hidden:
+            return True  # bspwm has already focused it
+        if target in hidden:
+            subprocess.run(['bspc', 'node', hex(target), '-g', 'hidden=off'], check=False)
+        subprocess.run(['bspc', 'node', hex(target), '-f'], check=False)
+        return True
     except (OSError, subprocess.SubprocessError):
-        pass
-    return False
+        return False
 
 
 def format_window_context(class_name, instance_name, title):
@@ -863,9 +921,10 @@ class DynamicIsland:
         self.dnd = False
         self.waiting = 0
         self.latest = ''
-        self.latest_target = None  # (id, has default action, app) of the notification shown in the row
+        self.latest_target = None  # (id, has default action, app, site) of the notification shown in the row
         self._last_id = 0
-        self._popup = None
+        self._popup = None        # same tuple, for the notification popped up in the top row
+        self._open_note = None    # id of the row's notification while its sender still holds it
         self._bus = None
         self._power = None
         self.timer_end = None
@@ -1344,15 +1403,20 @@ class DynamicIsland:
         else:
             self._last_id += 1
             nid = self._last_id
+        if nid != self._open_note:
+            self._close_note(self._open_note, 1)
+        self._open_note = nid
         body = re.sub(r'<[^>]*>', '', body)
         self.latest = ' '.join(f'{app}: {summary} {body}'.split())
-        self.latest_target = (nid, 'default' in actions, app) if app != 'DynamicIsland' else None
+        # Chrome puts the site ("chat.zalo.me") on the first line.
+        target = (nid, 'default' in actions, app, body.partition('\n')[0].casefold())
+        self.latest_target = target if app != 'DynamicIsland' else None
         if self.dnd and not urgent:
             self.waiting += 1
         else:
             text = ' '.join(f'{summary} · {body}'.split()).strip(' ·') or app
             self.peek('󰂚', truncate_text(text, 64), ms=8000 if urgent else 3000, urgent=urgent)
-            self._popup = (nid, 'default' in actions)
+            self._popup = target
             self._set_glow(note=True)
         self._update_notifications()
         return nid
@@ -1361,28 +1425,35 @@ class DynamicIsland:
         if self._bus is not None:
             self._bus.emit_signal(None, NOTIFY_PATH, NOTIFY_NAME, signal_name, GLib.Variant(signature, args))
 
-    def _close_popup(self, reason):
-        """Tell the sender its popup is gone (1 expired, 2 dismissed, 3 closed by sender)."""
-        if self._popup:
-            nid, self._popup = self._popup[0], None
+    def _close_note(self, nid, reason):
+        """Tell the sender its notification is gone (1 expired, 2 dismissed, 3 closed by sender).
+
+        Not when the popup merely times out: Chrome forgets a closed notification, so clicking the row would do nothing.
+        """
+        if nid is not None and nid == self._open_note:
+            self._open_note = None
             self._emit('NotificationClosed', '(uu)', nid, reason)
 
-    def _on_latest_click(self, *_args):
-        """Open what the notification in the row is about: its own default action, else its app's window."""
-        if not self.latest_target:
-            return
-        nid, clickable, app = self.latest_target
-        if clickable:
+    def _open_target(self, target):
+        """Open what a notification is about: its own default action, else its app's window."""
+        nid, clickable, app, site = target
+        requested = lambda: None  # noqa: E731
+        if clickable and nid == self._open_note:
+            requested = watch_activation()  # before the action, so the answer cannot be missed
             self._emit('ActionInvoked', '(us)', nid, 'default')
-        threading.Thread(target=focus_app_window, args=(app,), daemon=True).start()
+        threading.Thread(target=focus_app_window, args=(app, site, requested), daemon=True).start()
+
+    def _on_latest_click(self, *_args):
+        if self.latest_target:
+            self._open_target(self.latest_target)
 
     def _on_popup_click(self, *_args):
         if not self._popup:
             return
-        nid, clickable = self._popup
-        if clickable:
-            self._emit('ActionInvoked', '(us)', nid, 'default')
-        self._close_popup(2)
+        target = self._popup
+        if target[1]:
+            self._open_target(target)
+        self._close_note(target[0], 2)
         GLib.source_remove(self._osd_timer)
         self._end_peek()
 
@@ -1392,8 +1463,9 @@ class DynamicIsland:
             nid = self.notify(app, replaces_id, summary, body, actions[::2], hints.get('urgency') == 2)
             invocation.return_value(GLib.Variant('(u)', (nid,)))
         elif method == 'CloseNotification':
-            if self._popup and self._popup[0] == params.unpack()[0]:
-                self._close_popup(3)
+            nid = params.unpack()[0]
+            self._close_note(nid, 3)
+            if self._popup and self._popup[0] == nid:
                 GLib.source_remove(self._osd_timer)
                 self._end_peek()
             invocation.return_value(None)
@@ -1448,7 +1520,7 @@ class DynamicIsland:
                 self.timer_end = left = None
                 done = f'Time is up · {self.timer_minutes} min'
                 self.latest, self.latest_target = done, None
-                self._close_popup(2)
+                self._close_note(self._open_note, 1)
                 self._update_notifications()
                 self.peek('󰔛', done, ms=5000, urgent=True)
                 self._cat_popup('wake', 5000)
@@ -1544,7 +1616,7 @@ class DynamicIsland:
 
     def peek(self, icon, text, fraction=None, ms=OSD_MS, urgent=False):
         """Show a message in the top row for ms, popping the island up if it is hidden."""
-        self._close_popup(2)
+        self._popup = None
         if self.cat:
             self.cat.big.set_visible(False)
         if not self.visible:
@@ -1567,7 +1639,7 @@ class DynamicIsland:
     def _end_peek(self):
         self._osd_timer = None
         self._set_glow(note=False)
-        self._close_popup(1)
+        self._popup = None
         if not self._peeking:
             self._show_top()
         elif not self.expanded:

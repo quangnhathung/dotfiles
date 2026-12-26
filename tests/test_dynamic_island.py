@@ -228,7 +228,7 @@ class DynamicIslandTests(unittest.TestCase):
         app.peek, app._update_notifications = mock.Mock(), mock.Mock()
         first = app.notify('Chrome', 0, 'Zalo', '<b>chào</b>\nbạn', ['default'])
         self.assertEqual(app.peek.call_args.args[1], 'Zalo · chào bạn')
-        self.assertEqual(app._popup, (first, True))
+        self.assertEqual(app._popup, (first, True, 'Chrome', 'chào'))
         self.assertEqual(app.notify('Chrome', first, 'Zalo'), first)
         app.peek.reset_mock()
         app.dnd = True
@@ -237,6 +237,40 @@ class DynamicIslandTests(unittest.TestCase):
         self.assertEqual((app.waiting, app.latest), (1, 'kew: Bài hát'))
         app.notify('x', 0, 'Khẩn', urgent=True)
         app.peek.assert_called_once()
+
+    def test_notification_stays_open_until_it_leaves_the_row(self):
+        app = MODULE['DynamicIsland']()
+        app._update_notifications, app._emit = mock.Mock(), mock.Mock()
+        app._set_glow, app._show_top, app.peek = mock.Mock(), mock.Mock(), mock.Mock()
+        requested = mock.Mock()
+        with mock.patch.dict(app.notify.__globals__, watch_activation=lambda: requested), \
+                mock.patch.object(MODULE['threading'], 'Thread') as thread:
+            first = app.notify('Google Chrome', 0, 'An', 'chat.zalo.me\n\nhi', ['default'])
+            app._end_peek()  # Chrome forgets a closed notification, so a time-out must not close it
+            app._emit.assert_not_called()
+            app._on_latest_click()
+            app._emit.assert_called_once_with('ActionInvoked', '(us)', first, 'default')
+            self.assertEqual(thread.call_args.kwargs['args'], ('Google Chrome', 'chat.zalo.me', requested))
+            app._emit.reset_mock()
+            app.notify('kew', 0, 'Song')
+            app._emit.assert_called_once_with('NotificationClosed', '(uu)', first, 1)
+
+    def test_window_picked_for_a_notification(self):
+        pick = MODULE['pick_window']
+        youtube, zalo, chrome = (1, '"YouTube"', True), (2, '"Zalo"', False), (3, '"Notion - Google Chrome"', False)
+        self.assertEqual(pick([youtube, zalo, chrome], 'chat.zalo.me', 3), 2)
+        self.assertEqual(pick([youtube, (2, '"Zalo"', True), chrome], 'chat.zalo.me', 3), 2)
+        self.assertEqual(pick([youtube, zalo, chrome], 'example.com', 3), 3)
+        self.assertEqual(pick([youtube, zalo], 'example.com', 9), 2)  # not the one in the bubble
+        self.assertIsNone(pick([], '', None))
+
+    def test_requested_window_wins_and_leaves_the_bubble(self):
+        focus = MODULE['focus_app_window']
+        for hidden, expected in (('0x07\n', [['bspc', 'node', '0x7', '-g', 'hidden=off'], ['bspc', 'node', '0x7', '-f']]),
+                                 ('', [])):
+            with mock.patch.object(MODULE['subprocess'], 'run', return_value=mock.Mock(stdout=hidden)) as run:
+                self.assertTrue(focus('Google Chrome', '', lambda: 7))
+            self.assertEqual([c.args[0] for c in run.call_args_list if c.args[0][1] == 'node'], expected)
 
     def test_apply_status_runs_every_widget_update(self):
         app = MODULE['DynamicIsland']()
