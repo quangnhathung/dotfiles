@@ -95,6 +95,10 @@ super + ctrl + {l,x,p}
 super + {_,shift + }{KP_Left,KP_Down,KP_Up,KP_Right}
 	bspc node -{f,s} {west,south,north,east}
 
+# Move/swap window between slots in current workspace
+super + {Left,Down,Up,Right}
+	bspc node -s {west,south,north,east}.local
+
 # focus the node for the given path jump
 #super + {p,b,comma,period}
 #	bspc node -f @{parent,brother,first,second}
