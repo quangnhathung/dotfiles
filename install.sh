@@ -60,7 +60,7 @@ install_packages() {
     pipewire pipewire-audio pipewire-pulse pipewire-alsa wireplumber \
     libpulse pavucontrol playerctl ffmpeg \
     fontconfig noto-fonts adwaita-fonts ttf-jetbrains-mono-nerd \
-    ttf-nerd-fonts-symbols papirus-icon-theme adwaita-icon-theme \
+    ttf-nerd-fonts-symbols papirus-icon-theme adwaita-icon-theme breeze-icons \
     fcitx5 fcitx5-unikey fcitx5-gtk fcitx5-qt fcitx5-configtool \
     btop fastfetch mpv kew tmux i3lock xss-lock udiskie \
     xorg-server xorg-xinit xorg-xset ly flameshot \
