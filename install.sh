@@ -185,10 +185,9 @@ setup_system() {
 # ---------------------------------------------------------------- stow
 STOW_OPTS=(
   --no-folding
-  '--ignore=(^|/).*\.bak$'
+  '--ignore=(^|/).*\.(bak|old)$'
   '--ignore=(^|/)(__pycache__|.*\.py[cod])$'
   '--ignore=(^|/)(library\.dat|cached_layouts)$'
-  '--ignore=(^|/)(claude|codex|muse|muse-bin.*|agy)$'
 )
 
 stow_all() {

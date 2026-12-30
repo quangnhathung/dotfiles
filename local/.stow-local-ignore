@@ -1,0 +1,6 @@
+# Only the public links in .local/bin belong in the home directory.
+^/scripts(/|$)
+^/\.local/bin/(agy|claude|codex|muse|muse-bin.*)$
+__pycache__
+.*\.py[cod]
+.*\.(bak|old)

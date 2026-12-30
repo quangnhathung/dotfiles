@@ -14,7 +14,7 @@ gi.require_version('Gdk', '4.0')
 gi.require_version('GdkPixbuf', '2.0')
 from gi.repository import Gio
 
-render = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'local/.local/bin/gtk_render.py'))
+render = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'local/scripts/shared/gtk_render.py'))
 
 
 class RendererTests(unittest.TestCase):

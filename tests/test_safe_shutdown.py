@@ -16,7 +16,7 @@ STUBS = {
     'pgrep': 'if [ "$2" = pacman ]; then [ -e "$FAKE/pacman" ]; else cat "$FAKE/app"; fi',
     'notify-send': 'echo "notify $*" >>"$FAKE/log"',
     'systemctl': 'echo "systemctl $*" >>"$FAKE/log"',
-    'sync': ':', 'kew-ui': ':', 'window-bubble': 'echo "bubble $*" >>"$FAKE/log"',
+    'sync': ':', 'kew-ui': 'echo "kew $*" >>"$FAKE/log"', 'window-bubble': 'echo "bubble $*" >>"$FAKE/log"',
 }
 
 
@@ -24,10 +24,14 @@ class SafeShutdownTests(unittest.TestCase):
     def setUp(self):
         self.fake = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.fake)
+        (self.fake / 'desktop').mkdir()
+        (self.fake / 'session').mkdir()
         for name, body in STUBS.items():
-            (self.fake / name).write_text(f'#!/bin/sh\n{body}\n')
-            (self.fake / name).chmod(0o755)
-        shutil.copy(SCRIPT, self.fake / 'safe-shutdown')
+            folder = self.fake / 'desktop' if name in ('kew-ui', 'window-bubble') else self.fake
+            (folder / name).write_text(f'#!/bin/sh\n{body}\n')
+            (folder / name).chmod(0o755)
+        shutil.copy(SCRIPT, self.fake / 'session/safe-shutdown')
+        (self.fake / 'safe-shutdown').symlink_to('session/safe-shutdown')
         # An app that takes its window down when asked to quit, like Chrome.
         self.app = subprocess.Popen(['sh', '-c', 'trap \'sed -i /0xB/d "$FAKE/windows"; echo quit >>"$FAKE/log"; exit\' TERM; '
                                      'touch "$FAKE/ready"; while :; do sleep 0.05; done'], env={**os.environ, 'FAKE': str(self.fake)})
@@ -56,6 +60,7 @@ class SafeShutdownTests(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn('quit', log)
         self.assertIn('close 0xA', log)
+        self.assertIn('kew --stop', log)
         self.assertNotIn('close 0xB', log)  # told to quit as a whole, not window by window
         self.assertTrue(log.endswith('systemctl poweroff\n'), log)
 

@@ -79,7 +79,7 @@ Do not restore sockets/PIDs/logs in `/run/user/...` or `/tmp`, old Fcitx D-Bus d
 | --- | --- | --- |
 | `bspwm` | `~/.config/bspwm` | Workspaces (I–IX), window rules (`DynamicIsland`, `WheelLauncher`, `KewUI`, `mpv`...) and desktop autostart |
 | `sxhkd` | `~/.config/sxhkd` | Hotkeys (`Super + Space`, `Super + I`, `Super + R`, `Super + M`, `Alt + Tab`, `Super + /`...); needs the scripts in `local` |
-| `local` | `~/.local/bin` | **Dynamic Island** (with its cat, `island_cat.py`), **wheel-launcher**, **window-bubble**, **kew-ui**, **radial menu**, shortcut list (`keys-help`), wallpaper, volume, brightness, powermenu, `safe-shutdown`, Chrome picker |
+| `local` | `~/.local/bin` | Public command links for [desktop tools, menus, controls and session scripts](../README.md#local-commands). Implementations live in `local/scripts/`. |
 | `alacritty` | `~/.config/alacritty` | Terminal opened with `Super + Enter` |
 | `rofi` | `~/.config/rofi` | Launcher (`Super + Shift + Space`), shortcut list, recording and timer menus, power menu, clipboard |
 | `picom` | `~/.config/picom` | Blur, opacity, animation (`picom-ftlabs-git`) + exclusion rules for `DynamicIsland`/`WheelLauncher`/`RadialMenu` |
@@ -95,9 +95,9 @@ Do not restore sockets/PIDs/logs in `/run/user/...` or `/tmp`, old Fcitx D-Bus d
 **Items that are not deployed or have been removed from the repo:**
 
 - `thunar/`, `xfce4/`, `gthumb/`, `fcitx/`, `gnupg/`, `vim/`: removed from the repo because they held local caches, history or machine IDs. Configure them on the machine itself if needed.
-- `local/.local/bin/{agy,muse,claude,codex}`, `*.bak`, `kew/.config/kew/library.dat`, `fcitx5/.config/fcitx5/conf/cached_layouts`, `__pycache__/`: listed in `.gitignore` and excluded by the Stow filters.
+- Personal tools in `local/.local/bin/` (`agy`, `claude`, `codex`, `muse`, `muse-bin*`), Python caches, `*.bak`, `*.old`, `kew/.config/kew/library.dat` and `fcitx5/.config/fcitx5/conf/cached_layouts` are excluded from Git and Stow.
 
-**`.gitignore` is not Stow's ignore list.** The commands in section 6 use an explicit package list, `--no-folding` and separate filters so that the files above are never linked into your home directory.
+Git reads [`.gitignore`](../.gitignore). GNU Stow uses the filters in section 6 and [`local/.stow-local-ignore`](../local/.stow-local-ignore) for the `local` package. Keep both ignore files in sync when adding personal CLI tools.
 
 <a id="dependency"></a>
 
@@ -253,11 +253,11 @@ test -r "$HOME/images/Theme/menu.jpeg" && printf 'Power menu image OK\n'
 test -w "$HOME/images/Screenshots" && printf 'Screenshot directory OK\n'
 ```
 
-### 4.3 Flameshot AppImage
+### 4.3 Optional Flameshot AppImage
 
-`bspwmrc` and all screenshot keys currently call **`~/flameshot-13.3.AppImage`**. Installing the `flameshot` package with pacman does not satisfy this path.
+`bspwmrc` and the screenshot keys call [`flameshot-run`](../local/scripts/controls/flameshot-run). It uses `~/flameshot-13.3.AppImage` if the file is executable. Otherwise it runs `flameshot` from `PATH`. Installing the `flameshot` package is sufficient for the standard setup.
 
-To keep the current configuration as is, restore the AppImage you were using from the backup. If you do not have it, download the matching Linux build from [Flameshot v13.3.0](https://github.com/flameshot-org/flameshot/releases/tag/v13.3.0) and save it under the name the configuration expects. You can use this snippet to enter the path of the downloaded file:
+If you prefer the AppImage, restore it from your backup or download the matching Linux build from [Flameshot v13.3.0](https://github.com/flameshot-org/flameshot/releases/tag/v13.3.0).
 
 ```bash
 read -r -p 'Full path to the downloaded AppImage: ' flameshot_download
@@ -269,7 +269,7 @@ fi
 "$HOME/flameshot-13.3.AppImage" --version
 ```
 
-If the binary reports a missing `libfuse.so.2`, install `fuse2` and try again. To switch to the pacman build instead, install `flameshot` and replace every AppImage call in **both** `bspwm/.config/bspwm/bspwmrc` and `sxhkd/.config/sxhkd/sxhkdrc` with `flameshot`; check the CLI again with `flameshot --help`. This changes which binary you use, so save it with your dotfiles afterwards.
+If the AppImage reports a missing `libfuse.so.2`, install `fuse2` and try again. To use the pacman build, install `flameshot` and move the AppImage away from the path above. The shortcut bindings stay the same.
 
 <a id="tuy-chinh"></a>
 
@@ -281,7 +281,7 @@ Do this in the checkout before running Stow. Even if the home directory or hardw
 repo_root="$HOME/dotfiles"
 rg -n '/home/quangnhathung|wlan0|BAT1|ACAD|nvidia_wmi_ec_backlight|flameshot-' \
   "$repo_root/bash" "$repo_root/rofi" "$repo_root/polybar" \
-  "$repo_root/local" "$repo_root/bspwm" "$repo_root/sxhkd" --hidden
+  "$repo_root/local/scripts" "$repo_root/bspwm" "$repo_root/sxhkd" --hidden
 ```
 
 | Setting | File to edit in the repo | How to find the new value |
@@ -290,10 +290,10 @@ rg -n '/home/quangnhathung|wlan0|BAT1|ACAD|nvidia_wmi_ec_backlight|flameshot-' \
 | Bash PATH | `bash/.bashrc` | Change the hard-coded line to `export PATH="$HOME/.local/bin:$PATH"` |
 | Wi-Fi | `polybar/.config/polybar/modules/wifi.ini` | `ip -br link`, match the wireless interface name; currently `wlan0` |
 | Battery and power supply | `polybar/.config/polybar/modules/battery.ini` | `ls /sys/class/power_supply`; currently `BAT1`, `ACAD` |
-| Brightness | `local/.local/bin/brightness.sh` | `brightnessctl --list`; edit `DEVICE`, currently `nvidia_wmi_ec_backlight` |
+| Brightness | `local/scripts/controls/brightness.sh` | `brightnessctl --list`; edit `DEVICE`, currently `nvidia_wmi_ec_backlight` |
 | GPU | `polybar/.config/polybar/scripts/gpu.sh` | Intel is detected automatically; check `nvidia-smi` if you use NVIDIA |
 | Video decoding | `mpv/.config/mpv/mpv.conf` | Has `hwdec=vaapi`, and the high-speed profile uses `nvdec-copy`; match your GPU/driver |
-| Chrome profile | `local/.local/bin/chrome-picker.sh` | Check the actual profile directories in `~/.config/google-chrome`; currently `Default`, `Profile 1`, `Profile 2`, `Profile 3` |
+| Chrome profile | `local/scripts/menus/chrome-picker.sh` | Check the actual profile directories in `~/.config/google-chrome`; currently `Default`, `Profile 1`, `Profile 2`, `Profile 3` |
 
 If the machine has no Wi-Fi or battery, remove the corresponding module from `modules-left`/`modules-right` in Polybar. Do not make up device names to silence errors. The brightness script currently targets a laptop backlight; external monitors usually need a different control mechanism.
 
@@ -351,16 +351,17 @@ app_packages=(btop fastfetch kew mpv tmux)
 # app_packages+=(polybar)
 stow_options=(
   --no-folding
-  '--ignore=(^|/).*\.bak$'
+  '--ignore=(^|/).*\.(bak|old)$'
   '--ignore=(^|/)(__pycache__|.*\.py[cod])$'
   '--ignore=(^|/)(library\.dat|cached_layouts)$'
-  '--ignore=(^|/)(claude|codex|muse|muse-bin.*|agy)$'
 )
 ```
 
 Remove entries from `app_packages` for applications you do not use. `bash` is deployed separately once you have gone through section 5. Do not use `stow */`, because not every directory in the repo is a package to install.
 
 `--no-folding` creates the target directories and links files one by one, so the filters can also exclude data deeper in the tree. The rules for dry runs, conflict handling and `--adopt` are described in the [GNU Stow manual](https://www.gnu.org/software/stow/manual/).
+
+The `local` package exposes the relative links from `local/.local/bin/`. The package ignore file keeps `local/scripts/` inside the checkout so Stow never creates a separate `~/scripts` tree. Preserve the whole `local/` directory and its symlinks when copying the package. Only `~/.local/bin` belongs on `PATH`.
 
 ### 6.2 Dry run first
 
@@ -414,23 +415,11 @@ Git already stores the executable bit for the scripts. If you moved the repo thr
 
 ```bash
 chmod +x "$repo_root/bspwm/.config/bspwm/bspwmrc"
-chmod +x "$repo_root/local/.local/bin/dynamic-island" \
-  "$repo_root/local/.local/bin/dynamic-island-toggle" \
-  "$repo_root/local/.local/bin/wheel-launcher" \
-  "$repo_root/local/.local/bin/window-bubble" \
-  "$repo_root/local/.local/bin/keys-help" \
-  "$repo_root/local/.local/bin/kew-ui" \
-  "$repo_root/local/.local/bin/radial-menu" \
-  "$repo_root/local/.local/bin/radial-menu-toggle" \
-  "$repo_root/local/.local/bin/wallpaper.sh" \
-  "$repo_root/local/.local/bin/volume.sh" \
-  "$repo_root/local/.local/bin/brightness.sh" \
-  "$repo_root/local/.local/bin/powermenu.sh" \
-  "$repo_root/local/.local/bin/safe-shutdown" \
-  "$repo_root/local/.local/bin/chrome-picker.sh"
+find "$repo_root/local/.local/bin" -maxdepth 1 -type l -lname '../../scripts/*' -exec chmod +x {} +
 ```
 
-Editing a file through its symlink also edits the source in the repo. Some applications save their configuration by replacing the file, turning the symlink into a real file; in that case check the diff and do a dry run before restowing.
+Check that `readlink -f "$HOME/.local/bin/radial-menu"` ends in `local/scripts/menus/radial-menu`. The other source groups are `desktop/`, `controls/`, `session/` and `shared/`. Edit the sources directly to keep the command links intact.
+Some editors replace a symlink with a file when saving. Check the diff and do a dry run before restowing.
 
 <a id="hoan-tat"></a>
 
@@ -639,7 +628,7 @@ A missing log usually means the component has not run yet or is using a differen
 | No sound wave on the island | `command -v parec pactl`; `playerctl -p kew status` | Install `libpulse` and make sure `kew` is playing |
 | Brightness fails | `brightnessctl --list`; `DEVICE` in the script | Set the correct backlight and device permissions; do not apply the old laptop's device to another machine |
 | Wallpaper fails with division by zero | Number of files in `~/images/Wallpapers` | Add images before calling next/prev/random |
-| Screenshot tool does not open | The AppImage file and its executable bit; `--version` | Restore the right file, check FUSE if there is an error, or update every call to the pacman binary |
+| Screenshot tool does not open | `~/.local/bin/flameshot-run --version`, `command -v flameshot` | Check FUSE for the AppImage or follow section 4.3 to use the system package |
 | Clipboard does not appear | `pgrep -af greenclip`; `command -v greenclip` | Install `rofi-greenclip`, run one daemon, check the theme and binding |
 | Tmux reports missing TPM | `test -x ~/.tmux/plugins/tpm/tpm` | Clone TPM first, then install the plugins with Ctrl + A, Shift + I |
 | Bash reports `pyenv: command not found` | The init line in `.bashrc` | Add the guard from section 5 or remove the init line for now |
@@ -677,7 +666,10 @@ Save your own changes before pulling: commit the selected configuration files or
 git -C "$repo_root" pull --ff-only
 ```
 
-Read the diff and check for new dependencies and paths. Declare the package list and filters from section 6 again, then restow:
+Read the diff and check for new dependencies and paths. Declare the package list and filters from section 6 again. Check `ls -ld "$HOME/.local/bin"` before restowing.
+
+- **Directory symlink to this checkout.** The commands already follow the new sources. Omit `local` from the restow list if personal tools share this directory. Restowing with `--no-folding` replaces the directory link, which can make those tools disappear from `PATH`.
+- **Individual links inside a real directory.** Restow `local` along with the other packages. This also removes stale Stow links for `gtk_render.py`, `island_cat.py` and `search_match.py` from the previous layout.
 
 ```bash
 stow -n -v -R -d "$repo_root" -t "$HOME" "${stow_options[@]}" \
@@ -731,7 +723,7 @@ Repeat for each file you backed up. If the backup copy is a symlink to an old ch
 
 - [ ] A repo backup including unpushed changes exists outside the drive/partition to be wiped.
 - [ ] Package lists and versions are saved for reference.
-- [ ] You have the wallpaper/Rofi images, the AppImage, personal data and the keys you need to keep.
+- [ ] You have the wallpaper/Rofi images, your chosen Flameshot build, personal data and the keys you need to keep.
 - [ ] You have tried reading the backup from the independent storage.
 
 **Deployment**

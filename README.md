@@ -135,7 +135,7 @@ The island's rim glows and breathes while something is going on: green when reco
 +-- fastfetch/          # System info tool
 +-- fcitx5/             # Vietnamese input method
 +-- kew/                # Terminal music player
-+-- local/              # Custom scripts (~/.local/bin): dynamic-island, wheel-launcher, kew-ui, radial-menu...
++-- local/              # Desktop commands grouped by function, linked into ~/.local/bin
 +-- mpv/                # Media player (video/audio/webcam)
 +-- picom/              # Composite manager (animation, shadow, blur)
 +-- polybar/            # Status bar (disabled by default)
@@ -159,7 +159,7 @@ The island's rim glows and breathes while something is going on: green when reco
 | `fastfetch/` | System information display                                                                                                                                      |
 | `fcitx5/`    | Unikey Vietnamese input, Shift/Ctrl+Shift triggers                                                                                                              |
 | `kew/`       | Music player: `~/Musics` path, visualizer, notifications                                                                                                        |
-| `local/`     | `dynamic-island`, `dynamic-island-toggle`, `island_cat.py`, `wheel-launcher`, `window-bubble`, `keys-help`, `kew-ui`, `radial-menu`, `volume.sh`, `brightness.sh`... |
+| `local/`     | [Desktop tools, menus, controls, session scripts and shared Python modules](#local-commands) |
 | `mpv/`       | mpv: vaapi hardware decoding, gpu-hq profile, Catppuccin OSD                                                                                                    |
 | `picom/`     | Picom: glx backend, shadows, zoom animation, 13px corner radius, excludes `DynamicIsland`/`RadialMenu`/`WindowBubble`                                                          |
 | `polybar/`   | Polybar: Mocha Glass island (config kept; autostart and hotkey disabled)                                                                                        |
@@ -178,11 +178,11 @@ The guide assumes a machine that already has Arch, networking, a sudo account an
 
 1. Back up the repo, unpushed changes and data outside the repo.
 2. Install the official and AUR dependencies required by the current configuration.
-3. Prepare wallpapers and the Flameshot AppImage, and adjust home paths and hardware settings.
+3. Prepare wallpapers, choose a Flameshot build and adjust home paths and hardware settings.
 4. Do a GNU Stow dry run, back up conflicts, and create the links as a regular user.
 5. Finish setting up Fcitx5, audio and TPM; log in again and check that everything works.
 
-**Before running Stow:** use the [package list and filters](docs/ARCH_DOTFILES_SETUP.md#stow). The repo contains personal launchers that point outside the checkout, and cache/runtime data that a new machine does not need. `.gitignore` is not a substitute for the Stow filters.
+Use the [package list and filters](docs/ARCH_DOTFILES_SETUP.md#stow) when running Stow. A checkout may contain personal tools and caches. Git and Stow have separate ignore rules.
 
 ## Required Packages
 
@@ -276,9 +276,9 @@ Text font for Dunst/Polybar: `Noto Sans` (`noto-fonts` package); icons use Nerd 
 ### Memory use of the four GTK overlays
 
 The four daemons still preload at login. They use Cairo by default and respect
-an explicit `GSK_RENDERER`. Keep `gtk_render.py` next to the scripts when copying
-them manually. Stow includes it in the `local` package. A running daemon picks
-up the new code at its next start.
+an explicit `GSK_RENDERER`. The [local commands](#local-commands) share
+`local/scripts/shared/gtk_render.py`. A running daemon picks up the new code
+at its next start.
 
 - **Window Bubble** drops a title when its window leaves and releases an icon when its last user leaves.
 - **Wheel Launcher** prepares up to 16 nearby icons while idle and keeps the 48 most recently used ones.
@@ -325,10 +325,9 @@ you choose. If a window has since closed, the menu shows a short notice and
 restores the original focus. With no windows the menu shows an empty state; with
 one window it shows a single item.
 
-Program: `local/.local/bin/radial-menu`, using `/usr/bin/python`, GTK4,
-PyGObject, Cairo and the installed libX11; it does not use pyenv's Python. The
-config in the repo is linked with Stow like the other scripts. Reload sxhkd after
-updating:
+[`radial-menu`](local/scripts/menus/radial-menu) uses `/usr/bin/python`, GTK4,
+PyGObject, Cairo and the installed libX11. Stow exposes it as
+`~/.local/bin/radial-menu`. Reload sxhkd after changing the bindings.
 
 ```bash
 pkill -USR1 -x sxhkd
@@ -479,6 +478,26 @@ Run `stow -D` with the same package list and filters, then restore each backed-u
 
 ## Scripts
 
+### Local commands
+
+Edit the source under [`local/scripts/`](local/scripts/). The relative links in
+[`local/.local/bin/`](local/.local/bin/) keep the same command names for bspwm,
+sxhkd, Polybar and the shell. Only `~/.local/bin` needs to be on `PATH`.
+
+| Source folder | Responsibility | Files |
+| --- | --- | --- |
+| [desktop](local/scripts/desktop/) | Desktop overlays and floating player | `dynamic-island`, `dynamic-island-toggle`, `island_cat.py`, `window-bubble`, `kew-ui` |
+| [menus](local/scripts/menus/) | Launchers, window switching and shortcut lookup | `wheel-launcher`, `radial-menu`, `radial-menu-toggle`, `chrome-picker.sh`, `keys-help` |
+| [controls](local/scripts/controls/) | Brightness, sound, wallpaper and screenshots | `brightness.sh`, `volume.sh`, `wallpaper.sh`, `flameshot-run` |
+| [session](local/scripts/session/) | Login, power menu and shutdown | `startup-cat`, `powermenu.sh`, `safe-shutdown`, `shutdown-countdown` |
+| [shared](local/scripts/shared/) | Rendering and search helpers | `gtk_render.py`, `search_match.py` |
+
+To add a command, make the source executable and create a relative link with
+the same name in `local/.local/bin/`, pointing to `../../scripts/<group>/<name>`.
+Commit both files. Python helpers stay in the source folders. Check the links
+and the Stow deployment from the repo root with
+`/usr/bin/python -B -m unittest discover -s tests -p test_local.py`.
+
 ### `~/.local/bin/wallpaper.sh`
 
 Cycles wallpapers (next/prev/random) with `feh`.
@@ -580,7 +599,7 @@ Edit each config file directly:
 
 ### Changing wallpapers
 
-Edit `~/.local/bin/wallpaper.sh` -> change the `WALL_DIR` variable:
+Set `WALL_DIR` in [`wallpaper.sh`](local/scripts/controls/wallpaper.sh).
 
 ```bash
 WALL_DIR="$HOME/images/Wallpapers"
