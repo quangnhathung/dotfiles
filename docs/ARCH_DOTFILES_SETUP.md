@@ -89,7 +89,7 @@ Do not restore sockets/PIDs/logs in `/run/user/...` or `/tmp`, old Fcitx D-Bus d
 | `kew` | `~/.config/kew` | Terminal music player using `~/Musics` (runs in the background through `tmux` + `kew-ui`) |
 | `mpv` | `~/.config/mpv` | Video playback and `/dev/video0` webcam capture from Dynamic Island |
 | `tmux` | `~/.tmux.conf` | Terminal multiplexer (needed to run `kew-ui` in the background); TPM is installed separately |
-| `polybar`, `mac-dock` | `~/.config/polybar`, `~/.config/mac-dock` | **Optional (disabled by default in `bspwmrc`/`sxhkdrc`)**; the configuration is kept in case you want to enable them |
+| `polybar` | `~/.config/polybar` | **Optional**. Disabled by default in `bspwmrc` and `sxhkdrc`. |
 | `bash` | `~/.bashrc` | Optional; review home paths and the `pyenv` initialisation line |
 
 **Items that are not deployed or have been removed from the repo:**
@@ -125,7 +125,7 @@ sudo pacman -S --needed \
   xorg-xinput xorg-xsetroot xorg-xprop xorg-xrandr xdotool \
   libnotify polkit-gnome brightnessctl util-linux coreutils psmisc
 
-# Dynamic Island, half-wheel launcher, radial menu (and optional Mac Dock): system Python + GTK4/Cairo
+# Dynamic Island, half-wheel launcher and radial menu use system Python and GTK4/Cairo
 sudo pacman -S --needed python python-gobject python-cairo gtk4 libx11 libxext
 
 # Audio, media and screen recording (wpctl, pactl, parec, playerctl, ffmpeg x11grab/pulse)
@@ -160,7 +160,7 @@ sudo pacman -S --needed btop fastfetch mpv kew tmux i3lock xss-lock udiskie
 | `ffmpeg` | `ffmpeg` | Screen recording (full screen / region / window + audio) |
 | `mpv` | `mpv` | Video playback and the webcam `Capture` button on Dynamic Island |
 | `playerctl`, `tmux` | `playerctl`, `tmux` | Controlling the background `kew` (`kew-ui`) and the island's third row |
-| `gi`, `cairo`, GTK4 | `python-gobject`, `python-cairo`, `gtk4` | Dynamic Island, half-wheel launcher, radial menu, Mac Dock |
+| `gi`, `cairo`, GTK4 | `python-gobject`, `python-cairo`, `gtk4` | Dynamic Island, half-wheel launcher, radial menu |
 
 `nvidia-smi` belongs to the NVIDIA driver stack, usually provided by `nvidia-utils`. Use it only if the machine already has a suitable NVIDIA driver; do not install the NVIDIA driver just to make the GPU module show text. The GPU script detects Intel by itself and drops the NVIDIA part when it cannot read any data.
 
@@ -331,7 +331,7 @@ cd "$HOME/dotfiles"
 | `--no-system` | Do not touch `/etc` or enable services |
 | `--skip-packages` | Only create directories and deploy with Stow |
 | `--with-bash` | Also stow `bash` (review section 5 first) |
-| `--with-polybar` | Also stow `polybar` and `mac-dock` |
+| `--with-polybar` | Also stow `polybar` |
 
 Screenshot keys use `~/.local/bin/flameshot-run`, which prefers `~/flameshot-13.3.AppImage` and falls back to the `flameshot` package. Hardware values in section 5 (battery, Wi-Fi) still need a manual check. Sections 4.3 and 7.2 are only needed for manual installs.
 
@@ -347,8 +347,8 @@ Run as your regular user. The same filters are used for the dry run, deployment,
 repo_root="$HOME/dotfiles"
 core_packages=(alacritty bspwm dunst fcitx5 gtk local picom rofi sxhkd x11)
 app_packages=(btop fastfetch kew mpv tmux)
-# Optional, to also deploy Polybar / Mac Dock (disabled by default in bspwmrc/sxhkdrc):
-# optional_packages=(polybar mac-dock)
+# Uncomment to deploy the optional Polybar configuration.
+# app_packages+=(polybar)
 stow_options=(
   --no-folding
   '--ignore=(^|/).*\.bak$'
@@ -458,7 +458,7 @@ fc-match 'Symbols Nerd Font'
 - **Half-wheel launcher:** `bspwmrc` starts `wheel-launcher --daemon`. Press **`Super + Space`** to open it; **`Super + Shift + Space`** opens Rofi.
 - **Shortcut list:** **`Super + /`** shows the hotkeys, read directly from `sxhkdrc`.
 - **Background kew:** `bspwmrc` runs `kew-ui --start-paused` to preload the shuffled `~/Musics` library, `Paused`, in the `tmux` session `kew`. Press **`Super + M`** (or click the track name on Dynamic Island) to open a floating window for picking tracks; closing the window (`Super + W`) keeps the music playing; **`Super + Shift + M`** stops `kew` completely.
-- **Polybar and Mac Dock:** their configuration is kept in the repo but they are **disabled by default** (commented out in `bspwmrc` and `sxhkdrc`). To enable them, uncomment the corresponding lines and also install `polybar`.
+- **Polybar** is disabled by default. To enable it, install `polybar`, deploy its configuration and uncomment the Polybar lines in `bspwmrc` and `sxhkdrc`.
 
 ### 7.2 Fcitx5 input method
 

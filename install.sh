@@ -17,7 +17,7 @@ Usage: ./install.sh [options]
       --skip-packages  Do not install pacman/AUR packages
       --no-system      Do not touch /etc or enable services
       --with-bash      Also stow the bash package (~/.bashrc; review it first)
-      --with-polybar   Also stow polybar and mac-dock (disabled by default in bspwmrc)
+      --with-polybar   Also stow polybar (disabled by default in bspwmrc)
   -h, --help           Show this help
 EOF
 }
@@ -194,7 +194,7 @@ STOW_OPTS=(
 stow_all() {
   command -v stow >/dev/null || { ((DRY)) && { warn "stow is not installed yet; skipping stow dry run."; return; }; die "stow not found."; }
   local pkgs=("${CORE_PKGS[@]}" "${APP_PKGS[@]}")
-  ((WITH_POLYBAR)) && pkgs+=(polybar mac-dock)
+  ((WITH_POLYBAR)) && pkgs+=(polybar)
   ((WITH_BASH)) && pkgs+=(bash)
 
   log "Stow dry run: ${pkgs[*]}"

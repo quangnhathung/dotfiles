@@ -51,7 +51,7 @@ Main components:
 | **btop**                | Resource monitor                                                                                                                                     |
 | **mpv**                 | Media player and webcam preview                                                                                                                      |
 | **tmux**                | Terminal multiplexer                                                                                                                                 |
-| **Polybar / Mac Dock**  | Original configuration kept, but **disabled by default** in `bspwmrc`/`sxhkdrc`                                                                      |
+| **Polybar**             | The configuration is available but **disabled by default** in `bspwmrc`/`sxhkdrc`                                                                      |
 
 ---
 
@@ -136,14 +136,13 @@ The island's rim glows and breathes while something is going on: green when reco
 +-- fcitx5/             # Vietnamese input method
 +-- kew/                # Terminal music player
 +-- local/              # Custom scripts (~/.local/bin): dynamic-island, wheel-launcher, kew-ui, radial-menu...
-+-- mac-dock/           # macOS-style GTK4 dock (disabled by default)
 +-- mpv/                # Media player (video/audio/webcam)
 +-- picom/              # Composite manager (animation, shadow, blur)
 +-- polybar/            # Status bar (disabled by default)
 +-- rofi/               # App launcher / record picker / window switcher / powermenu
 +-- sxhkd/              # Hotkey daemon
 +-- tmux/               # Terminal multiplexer
-+-- tests/              # Python unit tests (dynamic-island, wheel-launcher, window-bubble, radial-menu, mac-dock, polybar)
++-- tests/              # Python unit tests (dynamic-island, wheel-launcher, window-bubble, radial-menu, polybar)
 +-- docs/               # Detailed deployment and recovery guide for a new Arch machine
 +-- README.md
 ```
@@ -160,8 +159,7 @@ The island's rim glows and breathes while something is going on: green when reco
 | `fastfetch/` | System information display                                                                                                                                      |
 | `fcitx5/`    | Unikey Vietnamese input, Shift/Ctrl+Shift triggers                                                                                                              |
 | `kew/`       | Music player: `~/Musics` path, visualizer, notifications                                                                                                        |
-| `local/`     | `dynamic-island`, `dynamic-island-toggle`, `island_cat.py`, `wheel-launcher`, `window-bubble`, `keys-help`, `kew-ui`, `radial-menu`, `mac-dock`, `volume.sh`, `brightness.sh`... |
-| `mac-dock/`  | macOS-style GTK4/X11 dock (config kept; autostart and hotkey disabled)                                                                                          |
+| `local/`     | `dynamic-island`, `dynamic-island-toggle`, `island_cat.py`, `wheel-launcher`, `window-bubble`, `keys-help`, `kew-ui`, `radial-menu`, `volume.sh`, `brightness.sh`... |
 | `mpv/`       | mpv: vaapi hardware decoding, gpu-hq profile, Catppuccin OSD                                                                                                    |
 | `picom/`     | Picom: glx backend, shadows, zoom animation, 13px corner radius, excludes `DynamicIsland`/`RadialMenu`/`WindowBubble`                                                          |
 | `polybar/`   | Polybar: Mocha Glass island (config kept; autostart and hotkey disabled)                                                                                        |
@@ -269,7 +267,7 @@ Text font for Dunst/Polybar: `Noto Sans` (`noto-fonts` package); icons use Nerd 
 
 ### Picom
 
-- Dunst and Polybar (and the Mac Dock): `dual_kawase` blur, strength 4; they draw their own rounded corners; no blur for other windows
+- Picom applies `dual_kawase` blur at strength 4 to Dunst, Polybar and Thunar. Dunst and Polybar draw their own rounded corners.
 - Shadow opacity: 0.18
 - Active window opacity: 1.0
 - Inactive window opacity: 0.9
@@ -432,7 +430,6 @@ Pull out the icon between the `> <` marks with a middle-click, since dragging it
 | `Super + Alt + q` | Quit bspwm                                                         |
 | `Super + Alt + r` | Restart bspwm                                                      |
 | `Super + Escape`  | Reload sxhkd config                                                |
-| `Super + D`       | _(Disabled)_ Show/hide Mac Dock — uncomment in `sxhkdrc` to enable |
 | `Ctrl + b`        | _(Disabled)_ Toggle Polybar — uncomment in `sxhkdrc` to enable     |
 
 ### Tmux

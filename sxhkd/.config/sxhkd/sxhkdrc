@@ -25,10 +25,6 @@ super + space
 super + shift + space
     rofi -show drun -theme ~/.config/rofi/config.rasi
 
-# macOS-style application dock (disabled)
-# super + d
-# 	~/.local/bin/mac-dock-toggle --toggle
-
 # Show/hide Dynamic Island
 super + i
 	~/.local/bin/dynamic-island-toggle --toggle
