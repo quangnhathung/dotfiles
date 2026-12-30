@@ -273,6 +273,28 @@ Text font for Dunst/Polybar: `Noto Sans` (`noto-fonts` package); icons use Nerd 
 - Inactive window opacity: 0.9
 - Corner radius: 13px
 
+### Memory use of the four GTK overlays
+
+The four daemons still preload at login. They use Cairo by default and respect
+an explicit `GSK_RENDERER`. Keep `gtk_render.py` next to the scripts when copying
+them manually. Stow includes it in the `local` package. A running daemon picks
+up the new code at its next start.
+
+- **Window Bubble** drops a title when its window leaves and releases an icon when its last user leaves.
+- **Wheel Launcher** prepares up to 16 nearby icons while idle and keeps the 48 most recently used ones.
+- **Dynamic Island** reuses one status worker and queues only the latest audio frame. Removing an unused image from the tray releases its temporary file. Images handed to another app stay available until session cleanup.
+- **Radial Menu** keeps up to 64 icons and 128 text layouts. It draws the warmup offscreen without allocating a full-screen bitmap.
+
+To monitor the running processes for five minutes, run this from the repo
+as the desktop user. The command samples memory and CPU without opening any windows.
+
+```bash
+/usr/bin/python -B tests/benchmark_desktop.py --interval 5 --samples 61
+```
+
+Use the `pss_mib` column to compare totals across the same set of processes.
+See the [measurement notes](docs/desktop-memory.md) for the test conditions and results.
+
 ---
 
 ## Keyboard Shortcuts
