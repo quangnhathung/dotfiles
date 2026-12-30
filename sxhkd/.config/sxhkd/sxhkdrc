@@ -12,6 +12,10 @@ super + Return
 alt + ~Tab
     ;~/.local/bin/radial-menu-toggle --sxhkd
 
+# Window Exposé - select windows or drag to a workspace or Void
+super + o
+    ~/.local/bin/window-expose
+
 # Shortcut list
 super + slash
     ~/.local/bin/keys-help
