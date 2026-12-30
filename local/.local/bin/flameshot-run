@@ -1,5 +1,1 @@
-#!/usr/bin/env bash
-# Use the AppImage when present, otherwise the pacman package.
-app="$HOME/flameshot-13.3.AppImage"
-[[ -x $app ]] && exec "$app" "$@"
-exec flameshot "$@"
+../../scripts/controls/flameshot-run

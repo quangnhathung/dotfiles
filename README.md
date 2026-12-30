@@ -39,6 +39,7 @@ Main components:
 | **Dynamic Island**      | Black GTK4/X11 notch (`#0B0B10`) on the top edge: spring expand on hover, notification server, screen recording, webcam capture, `kew` music control |
 | **Half-wheel Launcher** | GTK4 application launcher on the right edge (`Super + Space`)                                                                                        |
 | **Radial Menu**         | GTK4/X11 circular window switcher (`Alt + Tab`)                                                                                                      |
+| **Window Exposé**       | Fullscreen window previews, search and drag-and-drop between workspaces and Window Bubble (`Super + O`) |
 | **Window Bubble**       | GTK4/X11 chat-head bubble that keeps running windows at hand on every workspace (`Super` + drag a window into it)                             |
 | **Kew + kew-ui**        | Music player running in the background in `tmux`, with a floating track picker (`Super + M`)                                                         |
 | **Rofi**                | Secondary app launcher, shortcut list, recording and timer menus, clipboard, power menu                                                              |
@@ -51,7 +52,7 @@ Main components:
 | **btop**                | Resource monitor                                                                                                                                     |
 | **mpv**                 | Media player and webcam preview                                                                                                                      |
 | **tmux**                | Terminal multiplexer                                                                                                                                 |
-| **Polybar / Mac Dock**  | Original configuration kept, but **disabled by default** in `bspwmrc`/`sxhkdrc`                                                                      |
+| **Polybar**             | The configuration is available but **disabled by default** in `bspwmrc`/`sxhkdrc`                                                                      |
 
 ---
 
@@ -68,6 +69,12 @@ Main components:
 | Expanded Dynamic Island (music, file tray, Bubble switch)                                                                              | Terminal (Alacritty + Fastfetch)                                                 |
 | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
 | <img src="docs/images/island-expanded.jpg" width="100%" alt="Expanded Dynamic Island with the music row and file tray"/> | <img src="docs/images/terminal.jpg" width="100%" alt="Alacritty and Fastfetch"/> |
+
+### Window Exposé
+
+[Watch the 17-second demo](docs/images/expose/demo.mp4) · [Controls and test notes](docs/window-expose.md)
+
+<img src="docs/images/expose/overview.jpg" width="100%" alt="Five window previews on the active workspace in Exposé"/>
 
 ### Window bubble
 
@@ -135,15 +142,14 @@ The island's rim glows and breathes while something is going on: green when reco
 +-- fastfetch/          # System info tool
 +-- fcitx5/             # Vietnamese input method
 +-- kew/                # Terminal music player
-+-- local/              # Custom scripts (~/.local/bin): dynamic-island, wheel-launcher, kew-ui, radial-menu...
-+-- mac-dock/           # macOS-style GTK4 dock (disabled by default)
++-- local/              # Desktop commands grouped by function, linked into ~/.local/bin
 +-- mpv/                # Media player (video/audio/webcam)
 +-- picom/              # Composite manager (animation, shadow, blur)
 +-- polybar/            # Status bar (disabled by default)
 +-- rofi/               # App launcher / record picker / window switcher / powermenu
 +-- sxhkd/              # Hotkey daemon
 +-- tmux/               # Terminal multiplexer
-+-- tests/              # Python unit tests (dynamic-island, wheel-launcher, window-bubble, radial-menu, mac-dock, polybar)
++-- tests/              # Python unit tests (dynamic-island, wheel-launcher, window-bubble, radial-menu, polybar)
 +-- docs/               # Detailed deployment and recovery guide for a new Arch machine
 +-- README.md
 ```
@@ -160,8 +166,7 @@ The island's rim glows and breathes while something is going on: green when reco
 | `fastfetch/` | System information display                                                                                                                                      |
 | `fcitx5/`    | Unikey Vietnamese input, Shift/Ctrl+Shift triggers                                                                                                              |
 | `kew/`       | Music player: `~/Musics` path, visualizer, notifications                                                                                                        |
-| `local/`     | `dynamic-island`, `dynamic-island-toggle`, `island_cat.py`, `wheel-launcher`, `window-bubble`, `keys-help`, `kew-ui`, `radial-menu`, `mac-dock`, `volume.sh`, `brightness.sh`... |
-| `mac-dock/`  | macOS-style GTK4/X11 dock (config kept; autostart and hotkey disabled)                                                                                          |
+| `local/`     | [Desktop tools, menus, controls, session scripts and shared Python modules](#local-commands) |
 | `mpv/`       | mpv: vaapi hardware decoding, gpu-hq profile, Catppuccin OSD                                                                                                    |
 | `picom/`     | Picom: glx backend, shadows, zoom animation, 13px corner radius, excludes `DynamicIsland`/`RadialMenu`/`WindowBubble`                                                          |
 | `polybar/`   | Polybar: Mocha Glass island (config kept; autostart and hotkey disabled)                                                                                        |
@@ -180,11 +185,11 @@ The guide assumes a machine that already has Arch, networking, a sudo account an
 
 1. Back up the repo, unpushed changes and data outside the repo.
 2. Install the official and AUR dependencies required by the current configuration.
-3. Prepare wallpapers and the Flameshot AppImage, and adjust home paths and hardware settings.
+3. Prepare wallpapers, choose a Flameshot build and adjust home paths and hardware settings.
 4. Do a GNU Stow dry run, back up conflicts, and create the links as a regular user.
 5. Finish setting up Fcitx5, audio and TPM; log in again and check that everything works.
 
-**Before running Stow:** use the [package list and filters](docs/ARCH_DOTFILES_SETUP.md#stow). The repo contains personal launchers that point outside the checkout, and cache/runtime data that a new machine does not need. `.gitignore` is not a substitute for the Stow filters.
+Use the [package list and filters](docs/ARCH_DOTFILES_SETUP.md#stow) when running Stow. A checkout may contain personal tools and caches. Git and Stow have separate ignore rules.
 
 ## Required Packages
 
@@ -194,6 +199,7 @@ The full list and commands are in the [dependency section](docs/ARCH_DOTFILES_SE
 | -------------- | ---------------------------------------------------------------------------------------------------------- |
 | Animation/blur | `picom-ftlabs-git` for the current config; install only one Picom variant                                  |
 | Fonts          | `ttf-jetbrains-mono-nerd`, `ttf-nerd-fonts-symbols`, `noto-fonts`, `adwaita-fonts` from the official repos |
+| Window Exposé  | Window Bubble, GTK4, X11, `libxcb` and Picom for previews across workspaces |
 | Radial menu    | System Python, `python-gobject`, `python-cairo`, `gtk4`, X11 and window tools                              |
 | Audio/Polybar  | PipeWire, `pipewire-pulse`, WirePlumber, `libpulse`                                                        |
 | Input method   | `fcitx5-unikey`, GTK/Qt modules and login session environment variables                                    |
@@ -269,11 +275,33 @@ Text font for Dunst/Polybar: `Noto Sans` (`noto-fonts` package); icons use Nerd 
 
 ### Picom
 
-- Dunst and Polybar (and the Mac Dock): `dual_kawase` blur, strength 4; they draw their own rounded corners; no blur for other windows
+- Picom applies `dual_kawase` blur at strength 4 to Dunst, Polybar and Thunar. Dunst and Polybar draw their own rounded corners.
 - Shadow opacity: 0.18
 - Active window opacity: 1.0
 - Inactive window opacity: 0.9
 - Corner radius: 13px
+
+### Memory use of the four GTK overlays
+
+The four daemons still preload at login. They use Cairo by default and respect
+an explicit `GSK_RENDERER`. The [local commands](#local-commands) share
+`local/scripts/shared/gtk_render.py`. A running daemon picks up the new code
+at its next start.
+
+- **Window Bubble** drops a title when its window leaves and releases an icon when its last user leaves. Exposé loads on demand and keeps up to 32 MiB of scaled previews in the Bubble process.
+- **Wheel Launcher** prepares up to 16 nearby icons while idle and keeps the 48 most recently used ones.
+- **Dynamic Island** reuses one status worker and queues only the latest audio frame. Removing an unused image from the tray releases its temporary file. Images handed to another app stay available until session cleanup.
+- **Radial Menu** keeps up to 64 icons and 128 text layouts. It draws the warmup offscreen without allocating a full-screen bitmap.
+
+To monitor the running processes for five minutes, run this from the repo
+as the desktop user. The command samples memory and CPU without opening any windows.
+
+```bash
+/usr/bin/python -B tests/benchmark_desktop.py --interval 5 --samples 61
+```
+
+Use the `pss_mib` column to compare totals across the same set of processes.
+See the [measurement notes](docs/desktop-memory.md) for the test conditions and results.
 
 ---
 
@@ -305,10 +333,9 @@ you choose. If a window has since closed, the menu shows a short notice and
 restores the original focus. With no windows the menu shows an empty state; with
 one window it shows a single item.
 
-Program: `local/.local/bin/radial-menu`, using `/usr/bin/python`, GTK4,
-PyGObject, Cairo and the installed libX11; it does not use pyenv's Python. The
-config in the repo is linked with Stow like the other scripts. Reload sxhkd after
-updating:
+[`radial-menu`](local/scripts/menus/radial-menu) uses `/usr/bin/python`, GTK4,
+PyGObject, Cairo and the installed libX11. Stow exposes it as
+`~/.local/bin/radial-menu`. Reload sxhkd after changing the bindings.
 
 ```bash
 pkill -USR1 -x sxhkd
@@ -343,6 +370,17 @@ in `$XDG_RUNTIME_DIR/radial-menu.log` (rotated at 64 KiB).
 background process. Background startup errors go to
 `$XDG_RUNTIME_DIR/radial-menu-daemon.stderr.log`.
 
+### Window Exposé (Super + O)
+
+Press **Super + O** or run `window-expose` to see the active workspace.
+Scroll or use **Left** and **Right** to cycle through its windows. Click a
+workspace once to filter, then again to switch. Drag cards to any workspace
+or to **Void**, which shows the windows kept in [Window Bubble](#window-bubble-mouse).
+Click a Void card to open it beside the bubble. Drag it back to a workspace
+to restore it there. Type to search, including Vietnamese without accents.
+
+[Full controls, preview behavior and tests](docs/window-expose.md)
+
 ### Window bubble (mouse)
 
 | Action | Result |
@@ -370,6 +408,7 @@ Pull out the icon between the `> <` marks with a middle-click, since dragging it
 | `Super + P`                                      | Power menu                                                                           |
 | `Super + /`                                      | Shortcut list                                                                        |
 | `Super + V`                                      | Clipboard history (Greenclip)                                                        |
+| `Super + O`                                      | Toggle Window Exposé |
 | `Super + I`                                      | Show/hide the Dynamic Island (hover to expand)                                       |
 | `Super + R`                                      | Screen recording (Rofi menus for area and audio / stop)                              |
 | `Super + M`                                      | Toggle the floating `kew` window (music keeps playing in tmux)                       |
@@ -432,7 +471,6 @@ Pull out the icon between the `> <` marks with a middle-click, since dragging it
 | `Super + Alt + q` | Quit bspwm                                                         |
 | `Super + Alt + r` | Restart bspwm                                                      |
 | `Super + Escape`  | Reload sxhkd config                                                |
-| `Super + D`       | _(Disabled)_ Show/hide Mac Dock — uncomment in `sxhkdrc` to enable |
 | `Ctrl + b`        | _(Disabled)_ Toggle Polybar — uncomment in `sxhkdrc` to enable     |
 
 ### Tmux
@@ -459,6 +497,26 @@ Run `stow -D` with the same package list and filters, then restore each backed-u
 ---
 
 ## Scripts
+
+### Local commands
+
+Edit the source under [`local/scripts/`](local/scripts/). The relative links in
+[`local/.local/bin/`](local/.local/bin/) keep the same command names for bspwm,
+sxhkd, Polybar and the shell. Only `~/.local/bin` needs to be on `PATH`.
+
+| Source folder | Responsibility | Files |
+| --- | --- | --- |
+| [desktop](local/scripts/desktop/) | Desktop overlays and floating player | `dynamic-island`, `dynamic-island-toggle`, `island_cat.py`, `window-bubble`, `window-expose`, `window_expose.py`, `window_previews.py`, `kew-ui` |
+| [menus](local/scripts/menus/) | Launchers, window switching and shortcut lookup | `wheel-launcher`, `radial-menu`, `radial-menu-toggle`, `chrome-picker.sh`, `keys-help` |
+| [controls](local/scripts/controls/) | Brightness, sound, wallpaper and screenshots | `brightness.sh`, `volume.sh`, `wallpaper.sh`, `flameshot-run` |
+| [session](local/scripts/session/) | Login, power menu and shutdown | `startup-cat`, `powermenu.sh`, `safe-shutdown`, `shutdown-countdown` |
+| [shared](local/scripts/shared/) | Rendering and search helpers | `gtk_render.py`, `search_match.py` |
+
+To add a command, make the source executable and create a relative link with
+the same name in `local/.local/bin/`, pointing to `../../scripts/<group>/<name>`.
+Commit both files. Python helpers stay in the source folders. Check the links
+and the Stow deployment from the repo root with
+`/usr/bin/python -B -m unittest discover -s tests -p test_local.py`.
 
 ### `~/.local/bin/wallpaper.sh`
 
@@ -561,7 +619,7 @@ Edit each config file directly:
 
 ### Changing wallpapers
 
-Edit `~/.local/bin/wallpaper.sh` -> change the `WALL_DIR` variable:
+Set `WALL_DIR` in [`wallpaper.sh`](local/scripts/controls/wallpaper.sh).
 
 ```bash
 WALL_DIR="$HOME/images/Wallpapers"

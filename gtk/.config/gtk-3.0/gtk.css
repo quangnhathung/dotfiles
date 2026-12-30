@@ -1,0 +1,160 @@
+/* Thunar-only style: ultra-translucent glass, borderless inside */
+
+.thunar,
+.thunar window {
+  background-color: rgba(14, 14, 18, 0.58);
+  color: #cdd6f4;
+}
+
+/* Clear all borders, gradients, and shadows inside the window */
+.thunar menubar,
+.thunar toolbar,
+.thunar notebook,
+.thunar notebook > header,
+.thunar notebook > stack,
+.thunar scrolledwindow,
+.thunar frame,
+.thunar statusbar {
+  background-image: none;
+  box-shadow: none;
+  border: none;
+  outline: none;
+}
+
+.thunar menubar,
+.thunar toolbar,
+.thunar notebook > header,
+.thunar statusbar {
+  background-color: transparent;
+  color: #cdd6f4;
+}
+
+.thunar menubar {
+  padding: 2px 6px;
+}
+
+.thunar toolbar {
+  padding: 5px 8px;
+}
+
+.thunar toolbar button,
+.thunar .path-bar button {
+  background-image: none;
+  box-shadow: none;
+  border: none;
+  border-radius: 8px;
+  padding: 4px 8px;
+  color: #cdd6f4;
+  background-color: transparent;
+}
+
+.thunar toolbar button:hover,
+.thunar .path-bar button:hover {
+  background-color: rgba(137, 180, 250, 0.18);
+}
+
+.thunar toolbar button:checked,
+.thunar .path-bar button:checked {
+  background-color: rgba(137, 180, 250, 0.26);
+  color: #89b4fa;
+}
+
+.thunar entry {
+  background-image: none;
+  box-shadow: none;
+  border: none;
+  background-color: rgba(30, 30, 44, 0.45);
+  color: #cdd6f4;
+  border-radius: 8px;
+  padding: 4px 10px;
+}
+
+.thunar entry:focus {
+  background-color: rgba(30, 30, 44, 0.65);
+}
+
+.thunar notebook > header tab {
+  background-image: none;
+  box-shadow: none;
+  background-color: transparent;
+  color: #a6adc8;
+  border: none;
+  border-radius: 8px;
+  padding: 4px 10px;
+  margin: 3px 2px;
+}
+
+.thunar notebook > header tab:checked {
+  background-color: rgba(137, 180, 250, 0.22);
+  color: #cdd6f4;
+}
+
+/* Sidebar */
+.thunar .sidebar,
+.thunar .sidebar treeview {
+  background-color: transparent;
+  color: #bac2de;
+  border: none;
+  padding: 4px;
+}
+
+.thunar .sidebar treeview:selected {
+  background-color: rgba(137, 180, 250, 0.26);
+  color: #89b4fa;
+  border-radius: 8px;
+}
+
+.thunar .sidebar treeview:hover:not(:selected) {
+  background-color: rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+}
+
+/* Main file view */
+.thunar .standard-view,
+.thunar .standard-view .view,
+.thunar treeview.view,
+.thunar iconview.view {
+  background-color: transparent;
+  color: #cdd6f4;
+  border: none;
+}
+
+.thunar .standard-view .view:selected,
+.thunar treeview.view:selected,
+.thunar iconview.view:selected {
+  background-color: rgba(137, 180, 250, 0.28);
+  color: #cdd6f4;
+  border-radius: 8px;
+}
+
+/* Remove pane separator completely */
+.thunar paned > separator {
+  background-image: none;
+  background-color: transparent;
+  border: none;
+  min-width: 0;
+  min-height: 0;
+}
+
+.thunar statusbar {
+  color: #a6adc8;
+  padding: 3px 10px;
+}
+
+/* Thin rounded scrollbar */
+.thunar scrollbar,
+.thunar scrollbar trough {
+  background-color: transparent;
+  border: none;
+}
+
+.thunar scrollbar slider {
+  background-color: rgba(205, 214, 244, 0.24);
+  border-radius: 999px;
+  min-width: 6px;
+  min-height: 6px;
+}
+
+.thunar scrollbar slider:hover {
+  background-color: rgba(137, 180, 250, 0.60);
+}

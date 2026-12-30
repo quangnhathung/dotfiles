@@ -11,15 +11,10 @@ done
 # Khởi động trình quản lý phím tắt
 pgrep -x sxhkd > /dev/null || sxhkd &
 
-# Dock GTK tự quản lý vị trí như Polybar; không để bspwm tile cửa sổ MacDock.
-bspc rule -a '*:*:MacDock:*' manage=off state=floating layer=above
 bspc rule -a '*:*:DynamicIsland:*' manage=off state=floating layer=above
 bspc rule -a '*:*:WheelLauncher' state=fullscreen focus=on border=off
 bspc rule -a '*:*:DynamicIslandRegion:*' manage=off state=floating layer=above
 bspc rule -a '*:*:IslandCat:*' manage=off state=floating layer=above
-
-# Khởi động Dock GTK riêng (đã tạm tắt theo yêu cầu).
-# ~/.local/bin/mac-dock-toggle --start >/dev/null 2>&1 &
 
 # Khởi động Dynamic Island nền (mặc định ẩn, mở bằng super + i).
 ~/.local/bin/dynamic-island-toggle --start >/dev/null 2>&1 &

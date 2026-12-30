@@ -12,6 +12,10 @@ super + Return
 alt + ~Tab
     ;~/.local/bin/radial-menu-toggle --sxhkd
 
+# Window Exposé - select windows or drag to a workspace or Void
+super + o
+    ~/.local/bin/window-expose
+
 # Shortcut list
 super + slash
     ~/.local/bin/keys-help
@@ -24,10 +28,6 @@ super + space
 # Toggle Rofi launcher
 super + shift + space
     rofi -show drun -theme ~/.config/rofi/config.rasi
-
-# macOS-style application dock (disabled)
-# super + d
-# 	~/.local/bin/mac-dock-toggle --toggle
 
 # Show/hide Dynamic Island
 super + i
@@ -94,6 +94,10 @@ super + ctrl + {l,x,p}
 # Focus by direction (keypad) / swap (with Shift)
 super + {_,shift + }{KP_Left,KP_Down,KP_Up,KP_Right}
 	bspc node -{f,s} {west,south,north,east}
+
+# Move/swap window between slots in current workspace
+super + {Left,Down,Up,Right}
+	bspc node -s {west,south,north,east}.local
 
 # focus the node for the given path jump
 #super + {p,b,comma,period}

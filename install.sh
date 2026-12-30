@@ -17,7 +17,7 @@ Usage: ./install.sh [options]
       --skip-packages  Do not install pacman/AUR packages
       --no-system      Do not touch /etc or enable services
       --with-bash      Also stow the bash package (~/.bashrc; review it first)
-      --with-polybar   Also stow polybar and mac-dock (disabled by default in bspwmrc)
+      --with-polybar   Also stow polybar (disabled by default in bspwmrc)
   -h, --help           Show this help
 EOF
 }
@@ -56,11 +56,11 @@ install_packages() {
     bspwm sxhkd rofi alacritty dunst feh \
     xorg-xinput xorg-xsetroot xorg-xprop xorg-xrandr xdotool \
     libnotify polkit-gnome brightnessctl util-linux coreutils psmisc \
-    python python-gobject python-cairo gtk4 libx11 libxext \
+    python python-gobject python-cairo gtk4 libx11 libxext libxcb \
     pipewire pipewire-audio pipewire-pulse pipewire-alsa wireplumber \
     libpulse pavucontrol playerctl ffmpeg \
     fontconfig noto-fonts adwaita-fonts ttf-jetbrains-mono-nerd \
-    ttf-nerd-fonts-symbols papirus-icon-theme adwaita-icon-theme \
+    ttf-nerd-fonts-symbols papirus-icon-theme adwaita-icon-theme breeze-icons \
     fcitx5 fcitx5-unikey fcitx5-gtk fcitx5-qt fcitx5-configtool \
     btop fastfetch mpv kew tmux i3lock xss-lock udiskie \
     xorg-server xorg-xinit xorg-xset ly flameshot \
@@ -185,16 +185,15 @@ setup_system() {
 # ---------------------------------------------------------------- stow
 STOW_OPTS=(
   --no-folding
-  '--ignore=(^|/).*\.bak$'
+  '--ignore=(^|/).*\.(bak|old)$'
   '--ignore=(^|/)(__pycache__|.*\.py[cod])$'
   '--ignore=(^|/)(library\.dat|cached_layouts)$'
-  '--ignore=(^|/)(claude|codex|muse|muse-bin.*|agy)$'
 )
 
 stow_all() {
   command -v stow >/dev/null || { ((DRY)) && { warn "stow is not installed yet; skipping stow dry run."; return; }; die "stow not found."; }
   local pkgs=("${CORE_PKGS[@]}" "${APP_PKGS[@]}")
-  ((WITH_POLYBAR)) && pkgs+=(polybar mac-dock)
+  ((WITH_POLYBAR)) && pkgs+=(polybar)
   ((WITH_BASH)) && pkgs+=(bash)
 
   log "Stow dry run: ${pkgs[*]}"

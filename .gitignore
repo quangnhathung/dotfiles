@@ -1,9 +1,9 @@
-# Local CLI binaries installed into ~/.local/bin
-local/.local/bin/agy
-local/.local/bin/muse-bin-1.4.14-R7309.1
-local/.local/bin/muse
-local/.local/bin/claude
-local/.local/bin/codex
+# Personal CLI tools in a linked ~/.local/bin (see local/.stow-local-ignore)
+/local/.local/bin/agy
+/local/.local/bin/claude
+/local/.local/bin/codex
+/local/.local/bin/muse
+/local/.local/bin/muse-bin*
 
 # Python bytecode
 __pycache__/
@@ -11,6 +11,6 @@ __pycache__/
 
 # App-generated backups & machine-local caches
 *.bak
+*.old
 kew/.config/kew/library.dat
 fcitx5/.config/fcitx5/conf/cached_layouts
-*.old

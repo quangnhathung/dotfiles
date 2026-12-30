@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Stop background kew session completely.
+if [[ "${1:-}" == "--stop" ]]; then
+    tmux kill-session -t kew 2>/dev/null || true
+    exit 0
+fi
+
+# Autostart headless kew with library shuffled, then pause immediately so login stays silent.
+if [[ "${1:-}" == "--start-paused" ]]; then
+    if ! tmux has-session -t kew 2>/dev/null; then
+        tmux new-session -d -s kew "kew shuffle play '$HOME/Musics'"
+        for _ in $(seq 1 40); do
+            status="$(playerctl -p kew status 2>/dev/null || true)"
+            if [[ "$status" == "Paused" ]]; then
+                break
+            elif [[ "$status" == "Playing" ]]; then
+                playerctl -p kew pause 2>/dev/null || true
+            fi
+            sleep 0.1
+        done
+    fi
+    exit 0
+fi
+
+# Ensure kew is running headlessly in a detached tmux session.
+if ! tmux has-session -t kew 2>/dev/null; then
+    tmux new-session -d -s kew "kew shuffle play '$HOME/Musics'"
+fi
+
+# Toggle: if the floating picker window is already open, close it (tmux stays running).
+if wid=$(xdotool search --classname '^KewUI$' 2>/dev/null | head -n 1) && [[ -n "$wid" ]]; then
+    bspc node "$wid" -c 2>/dev/null || xdotool windowclose "$wid" 2>/dev/null || true
+    exit 0
+fi
+
+exec alacritty --class KewUI,KewUI -t 'kew' -e tmux attach -t kew
