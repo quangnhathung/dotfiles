@@ -69,7 +69,7 @@ install_packages() {
     run sudo pacman -S "${PKG_OPTS[@]}" fzf fd bat yazi pyenv yt-dlp calcurse ncdu
   fi
 
-  local aur=(picom-ftlabs-git rofi-greenclip google-chrome) helper p
+  local aur=(picom-ftlabs-git rofi-greenclip google-chrome xwinwrap-git) helper p
   ((WITH_BASH)) && aur+=(tty-clock)
   if ! command -v yay >/dev/null && ! command -v paru >/dev/null; then
     bootstrap_yay || warn "Could not build yay."
@@ -115,8 +115,11 @@ install_arc_theme() {
 # ---------------------------------------------------------------- directories / assets
 prepare_dirs() {
   log "Creating data directories"
-  run mkdir -p "$HOME/images/Wallpapers" "$HOME/images/Theme" "$HOME/images/Screenshots" \
+  run mkdir -p "$REPO/wallpapers" "$HOME/images/Theme" "$HOME/images/Screenshots" \
     "$HOME/Musics" "$HOME/Videos" "$HOME/Pictures"
+  if [[ ! -e "$HOME/Wallpapers" && ! -L "$HOME/Wallpapers" ]]; then
+    run ln -s "$REPO/wallpapers" "$HOME/Wallpapers"
+  fi
   if [[ ! -x "$HOME/.tmux/plugins/tpm/tpm" ]]; then
     log "Installing tmux plugin manager (TPM)"
     run git clone https://github.com/tmux-plugins/tpm "$HOME/.tmux/plugins/tpm"
@@ -126,8 +129,8 @@ prepare_dirs() {
 # Default images and configs, only where nothing exists yet.
 seed_files() {
   local img="$REPO/assets/wallpaper.jpg" f
-  if [[ -z "$(find "$HOME/images/Wallpapers" -type f -print -quit 2>/dev/null)" ]]; then
-    run cp "$img" "$HOME/images/Wallpapers/default.jpg"
+  if [[ -z "$(find -L "$HOME/Wallpapers" -maxdepth 1 -type f -print -quit 2>/dev/null)" ]]; then
+    run cp "$img" "$REPO/wallpapers/default.jpg"
   fi
   for f in rofi.jpeg menu.jpeg; do
     [[ -e "$HOME/images/Theme/$f" ]] || run cp "$img" "$HOME/images/Theme/$f"
