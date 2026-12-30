@@ -39,6 +39,7 @@ Main components:
 | **Dynamic Island**      | Black GTK4/X11 notch (`#0B0B10`) on the top edge: spring expand on hover, notification server, screen recording, webcam capture, `kew` music control |
 | **Half-wheel Launcher** | GTK4 application launcher on the right edge (`Super + Space`)                                                                                        |
 | **Radial Menu**         | GTK4/X11 circular window switcher (`Alt + Tab`)                                                                                                      |
+| **Window Exposé**       | Fullscreen window previews, search and drag-and-drop between workspaces and Window Bubble (`Super + O`) |
 | **Window Bubble**       | GTK4/X11 chat-head bubble that keeps running windows at hand on every workspace (`Super` + drag a window into it)                             |
 | **Kew + kew-ui**        | Music player running in the background in `tmux`, with a floating track picker (`Super + M`)                                                         |
 | **Rofi**                | Secondary app launcher, shortcut list, recording and timer menus, clipboard, power menu                                                              |
@@ -68,6 +69,12 @@ Main components:
 | Expanded Dynamic Island (music, file tray, Bubble switch)                                                                              | Terminal (Alacritty + Fastfetch)                                                 |
 | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
 | <img src="docs/images/island-expanded.jpg" width="100%" alt="Expanded Dynamic Island with the music row and file tray"/> | <img src="docs/images/terminal.jpg" width="100%" alt="Alacritty and Fastfetch"/> |
+
+### Window Exposé
+
+[Watch the 26-second demo](docs/images/expose/demo.mp4) · [Controls and test notes](docs/window-expose.md)
+
+<img src="docs/images/expose/overview.jpg" width="100%" alt="Exposé showing workspace previews and six test windows including one in Void"/>
 
 ### Window bubble
 
@@ -192,6 +199,7 @@ The full list and commands are in the [dependency section](docs/ARCH_DOTFILES_SE
 | -------------- | ---------------------------------------------------------------------------------------------------------- |
 | Animation/blur | `picom-ftlabs-git` for the current config; install only one Picom variant                                  |
 | Fonts          | `ttf-jetbrains-mono-nerd`, `ttf-nerd-fonts-symbols`, `noto-fonts`, `adwaita-fonts` from the official repos |
+| Window Exposé  | Window Bubble, GTK4, X11, `libxcb` and Picom for previews across workspaces |
 | Radial menu    | System Python, `python-gobject`, `python-cairo`, `gtk4`, X11 and window tools                              |
 | Audio/Polybar  | PipeWire, `pipewire-pulse`, WirePlumber, `libpulse`                                                        |
 | Input method   | `fcitx5-unikey`, GTK/Qt modules and login session environment variables                                    |
@@ -280,7 +288,7 @@ an explicit `GSK_RENDERER`. The [local commands](#local-commands) share
 `local/scripts/shared/gtk_render.py`. A running daemon picks up the new code
 at its next start.
 
-- **Window Bubble** drops a title when its window leaves and releases an icon when its last user leaves.
+- **Window Bubble** drops a title when its window leaves and releases an icon when its last user leaves. Exposé loads on demand and keeps up to 32 MiB of scaled previews in the Bubble process.
 - **Wheel Launcher** prepares up to 16 nearby icons while idle and keeps the 48 most recently used ones.
 - **Dynamic Island** reuses one status worker and queues only the latest audio frame. Removing an unused image from the tray releases its temporary file. Images handed to another app stay available until session cleanup.
 - **Radial Menu** keeps up to 64 icons and 128 text layouts. It draws the warmup offscreen without allocating a full-screen bitmap.
@@ -362,6 +370,16 @@ in `$XDG_RUNTIME_DIR/radial-menu.log` (rotated at 64 KiB).
 background process. Background startup errors go to
 `$XDG_RUNTIME_DIR/radial-menu-daemon.stderr.log`.
 
+### Window Exposé (Super + O)
+
+Press **Super + O** or run `window-expose` to see all windows. Click a
+workspace once to filter, then again to switch. Drag cards to any workspace
+or to **Void**, which shows the windows kept in [Window Bubble](#window-bubble-mouse).
+Click a Void card to open it beside the bubble. Drag it back to a workspace
+to restore it there. Type to search, including Vietnamese without accents.
+
+[Full controls, preview behavior and tests](docs/window-expose.md)
+
 ### Window bubble (mouse)
 
 | Action | Result |
@@ -389,6 +407,7 @@ Pull out the icon between the `> <` marks with a middle-click, since dragging it
 | `Super + P`                                      | Power menu                                                                           |
 | `Super + /`                                      | Shortcut list                                                                        |
 | `Super + V`                                      | Clipboard history (Greenclip)                                                        |
+| `Super + O`                                      | Toggle Window Exposé |
 | `Super + I`                                      | Show/hide the Dynamic Island (hover to expand)                                       |
 | `Super + R`                                      | Screen recording (Rofi menus for area and audio / stop)                              |
 | `Super + M`                                      | Toggle the floating `kew` window (music keeps playing in tmux)                       |
@@ -486,7 +505,7 @@ sxhkd, Polybar and the shell. Only `~/.local/bin` needs to be on `PATH`.
 
 | Source folder | Responsibility | Files |
 | --- | --- | --- |
-| [desktop](local/scripts/desktop/) | Desktop overlays and floating player | `dynamic-island`, `dynamic-island-toggle`, `island_cat.py`, `window-bubble`, `kew-ui` |
+| [desktop](local/scripts/desktop/) | Desktop overlays and floating player | `dynamic-island`, `dynamic-island-toggle`, `island_cat.py`, `window-bubble`, `window-expose`, `window_expose.py`, `window_previews.py`, `kew-ui` |
 | [menus](local/scripts/menus/) | Launchers, window switching and shortcut lookup | `wheel-launcher`, `radial-menu`, `radial-menu-toggle`, `chrome-picker.sh`, `keys-help` |
 | [controls](local/scripts/controls/) | Brightness, sound, wallpaper and screenshots | `brightness.sh`, `volume.sh`, `wallpaper.sh`, `flameshot-run` |
 | [session](local/scripts/session/) | Login, power menu and shutdown | `startup-cat`, `powermenu.sh`, `safe-shutdown`, `shutdown-countdown` |

@@ -125,8 +125,8 @@ sudo pacman -S --needed \
   xorg-xinput xorg-xsetroot xorg-xprop xorg-xrandr xdotool \
   libnotify polkit-gnome brightnessctl util-linux coreutils psmisc
 
-# Dynamic Island, half-wheel launcher and radial menu use system Python and GTK4/Cairo
-sudo pacman -S --needed python python-gobject python-cairo gtk4 libx11 libxext
+# GTK4 overlays including Window Bubble and Exposé
+sudo pacman -S --needed python python-gobject python-cairo gtk4 libx11 libxext libxcb
 
 # Audio, media and screen recording (wpctl, pactl, parec, playerctl, ffmpeg x11grab/pulse)
 sudo pacman -S --needed pipewire pipewire-audio pipewire-pulse \
@@ -511,7 +511,7 @@ Open tmux, press **Ctrl + A**, release, then **Shift + I** to install the plugin
 
 ### 7.6 Loading the desktop configuration
 
-**After the first deployment, log out and log back in to the existing bspwm session.** This loads both the input method environment and the autostart processes. `bspwmrc` starts `sxhkd`, `dynamic-island`, `wheel-launcher`, `kew-ui --start-paused`, `radial-menu`, the polkit agent, `wallpaper.sh`, `picom`, Flameshot, Greenclip, Fcitx5, `xss-lock` and `udiskie`.
+**After the first deployment, log out and log back in to the existing bspwm session.** This loads both the input method environment and the autostart processes. `bspwmrc` starts `sxhkd`, `dynamic-island`, `wheel-launcher`, `kew-ui --start-paused`, `radial-menu`, `window-bubble`, the polkit agent, `wallpaper.sh`, `picom`, Flameshot, Greenclip, Fcitx5, `xss-lock` and `udiskie`.
 
 When you change only one component in a running session, use its own command:
 
@@ -519,6 +519,7 @@ When you change only one component in a running session, use its own command:
 | --- | --- | --- |
 | Dynamic Island | `dynamic-island-toggle --stop && dynamic-island-toggle --start` | Use the `~/.local/bin/...` path if it is not in `PATH` |
 | Half-wheel launcher | `pkill -u "$(id -u)" -f 'wheel-launcher --daemon'`, then `~/.local/bin/wheel-launcher --daemon &` | X11 session |
+| [Window Exposé](window-expose.md) | Log in again after the upgrade, then press `Super + O` | Uses the Window Bubble service and the sxhkd shortcut |
 | Window bubble | `window-bubble --stop`, then `~/.local/bin/window-bubble --daemon &` | X11 session; kept windows return to the current workspace |
 | Background kew | `kew-ui --stop && kew-ui --start-paused` | Restarts the `kew` tmux session, paused |
 | sxhkd | `pkill -USR1 -u "$(id -u)" -x sxhkd` | Daemon running |
