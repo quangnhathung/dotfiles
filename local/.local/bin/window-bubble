@@ -42,6 +42,34 @@ def ring(index, pos, count):
     return (index - pos + count / 2) % count - count / 2
 
 
+def icon_key(slot):
+    # Chrome web apps can share a class but have different instances.
+    return slot.get('inst', '').lower(), slot['cls'].lower()
+
+
+def forget_slot(slots, index, titles, icons):
+    slot = slots.pop(index)
+    titles.pop(slot['id'], None)
+    key = icon_key(slot)
+    if not any(icon_key(other) == key for other in slots):
+        icons.pop(key, None)
+
+
+def find_icon(apps, instance, cls):
+    """Prefer the instance over a class match, without keeping a table of all apps."""
+    fallback = None
+    for app in apps:
+        keys = ((app.get_startup_wm_class() or '').lower(),
+                (app.get_id() or '').removesuffix('.desktop').lower())
+        if instance and instance in keys and app.get_icon():
+            return app.get_icon()
+        if fallback is None and cls and cls in keys:
+            fallback = app.get_icon()
+            if fallback and (not instance or instance == cls):
+                break
+    return fallback
+
+
 def rows(count):
     """First and last row shown around the selected one; scrolling brings up the rest."""
     return -min(2, count // 2), min(2, (count - 1) // 2)
@@ -207,8 +235,8 @@ def main():
     if command is None:
         print('Usage: window-bubble --daemon|--on|--off|--release-all|--stop', file=sys.stderr)
         return 2
-    os.environ.setdefault('GSK_RENDERER', 'cairo')  # like wheel-launcher: a GPU context is a waste for one bubble
-    os.environ.setdefault('GDK_DISABLE', 'gl,vulkan')
+    from gtk_render import prefer_cairo, restore_renderer
+    forced = prefer_cairo()
     import cairo
     import gi
     gi.require_version('Gtk', '4.0')
@@ -227,7 +255,7 @@ def main():
             self.titles, self.icons = {}, {}
             self.drag = None        # Super + drag of a window: {'id', 'rect', 'swaps', 'hot', 'idle'}
             self.press = None       # button held on the bubble: {'x', 'y', 'row', 'mode', 'at'}
-            self.expanded, self.enter_id, self.away = False, None, 0
+            self.expanded, self.enter_id, self.leave_id, self.away = False, None, None, 0
             self.scrolled = 0.0
             self.tick_id, self.last_us = None, 0
             self.now = {'x': 0.0, 'y': 0.0, 'rail': 0.0, 'pos': 0.0, 'grow': 0.0}
@@ -255,6 +283,7 @@ def main():
             scroll.connect('scroll', self.on_scroll)
             self.area.add_controller(scroll)
             self.window.realize()
+            restore_renderer(forced)
             display.sync()
             self.xid = self.window.get_surface().get_xid()
             self.x11.unmanage(self.xid)
@@ -390,7 +419,7 @@ def main():
                 return
             if self.opened == wid:
                 self.opened = None
-            del self.slots[index]
+            forget_slot(self.slots, index, self.titles, self.icons)
             self.select(self.selected - (index < self.selected))
             self.changed()
 
@@ -569,9 +598,13 @@ def main():
                     name = subprocess.run(['xdotool', 'getwindowname', str(slot['id'])], capture_output=True, text=True)
                     self.titles[slot['id']] = name.stdout.strip() or slot['cls']
                 self.away = 0
-                GLib.timeout_add(100, self.watch_leave)
-            elif self.opened is not None:
-                self.select(self.index(self.opened))  # the bubble shows the window that is open
+                self.leave_id = GLib.timeout_add(100, self.watch_leave)
+            else:
+                if self.leave_id is not None:
+                    GLib.source_remove(self.leave_id)
+                    self.leave_id = None
+                if self.opened is not None:
+                    self.select(self.index(self.opened))  # the bubble shows the window that is open
             self.update_region()
             self.animate()
 
@@ -695,15 +728,9 @@ def main():
             return False
 
         def icon(self, slot):
-            # Chrome web apps share Chrome's class; only the instance name tells them apart.
-            cls = (slot.get('inst', '').lower(), slot['cls'].lower())
+            cls = icon_key(slot)
             if cls not in self.icons:
-                found = {}
-                for info in Gio.AppInfo.get_all():
-                    for key in (info.get_startup_wm_class(), (info.get_id() or '').removesuffix('.desktop')):
-                        if key and info.get_icon():
-                            found.setdefault(key.lower(), info.get_icon())
-                gicon = found.get(cls[0]) or found.get(cls[1]) or Gio.ThemedIcon.new_from_names(
+                gicon = find_icon(Gio.AppInfo.get_all(), *cls) or Gio.ThemedIcon.new_from_names(
                     [cls[1], 'application-x-executable'])
                 file = self.theme.lookup_by_gicon(gicon, 64, 1, Gtk.TextDirection.NONE, 0).get_file()
                 try:

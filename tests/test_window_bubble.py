@@ -3,12 +3,38 @@ from pathlib import Path
 import runpy
 import tempfile
 import unittest
+from unittest.mock import Mock
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = runpy.run_path(str(ROOT / 'local/.local/bin/window-bubble'))
 
 
 class WindowBubbleTests(unittest.TestCase):
+    def test_forget_only_evicts_unused_icons(self):
+        slots = [{'id': i, 'cls': 'Chrome', 'inst': name}
+                 for i, name in enumerate(('mail', 'Mail', 'music'))]
+        icons = {MODULE['icon_key'](slot): object() for slot in slots}
+        titles = {slot['id']: 'Title' for slot in slots}
+        for count in (2, 1, 0):
+            MODULE['forget_slot'](slots, 0, titles, icons)
+            self.assertEqual(len(icons), count)
+            self.assertEqual(set(titles), {s['id'] for s in slots})
+            self.assertEqual(set(icons), {MODULE['icon_key'](s) for s in slots})
+
+    def test_instance_wins_even_when_class_comes_first(self):
+        def app(name):
+            a = Mock()
+            a.get_startup_wm_class.return_value = name
+            a.get_id.return_value = name + '.desktop'
+            a.get_icon.return_value = name
+            return a
+
+        apps = [app('Chrome'), app('Mail')]
+        find = MODULE['find_icon']
+        self.assertEqual(find(apps, 'mail', 'chrome'), 'Mail')
+        self.assertEqual(find(apps, 'new', 'chrome'), 'Chrome')
+        self.assertIsNone(find(apps, '', 'unknown'))
+
     def test_each_shown_row_holds_one_window(self):
         for count in range(1, 13):
             first, last = MODULE['rows'](count)
