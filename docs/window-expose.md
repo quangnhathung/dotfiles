@@ -1,18 +1,18 @@
 # Window Exposé
 
-Press **Super + O** or run `window-expose` to see the windows on every
-workspace. The overlay opens on the focused monitor. Login starts the
+Press **Super + O** or run `window-expose` to see the active workspace
+on the focused monitor. Login starts the
 existing Window Bubble service. After updating an older checkout, the
 next login picks up the new action and hotkey.
 
-[Watch the 19-second X11 demo](images/expose/demo.mp4)
+[Watch the 17-second X11 demo](images/expose/demo.mp4)
 
-![Four windows, with two stored in Void](images/expose/overview.jpg)
+![Five windows on workspace I](images/expose/overview.jpg)
 
 ## Move and select windows
 
-The focused window opens in the center. Up to four angled previews flank
-it. Click or drag any visible card, including a side card. With more than
+The focused window opens in the center. Up to four previews fan out to
+either side. Click or drag any visible card. With more than
 five results, the bottom left shows the current position in the list.
 
 | Control | Result |
@@ -20,13 +20,13 @@ five results, the bottom left shows the current position in the list.
 | Hover over a workspace | Preview up to four of its windows below the workspace bar. |
 | Click a workspace | Filter the carousel. The short line under a workspace marks the active desktop. |
 | Click the same workspace again | Switch to it and close the overview, even when it is empty. |
-| Click **All** | Show every managed app, including windows held by Bubble. |
+| Click **Void** | Show windows held by Bubble, including the one open beside it. |
 | Click a card | Focus it, switching workspaces if needed. A Void card opens beside Bubble and stays in Void. |
 | Drag a card onto a workspace | Move it there and stay in the current view. A teal border marks the drop target. |
 | Drag a card to **Void** | Keep it in Window Bubble, just like Super + drag on the desktop. |
 | Drag from **Void** to a workspace | Return the window there with its stored geometry, layer and mode. |
 | Type | Reveal the search field and filter by title, app, workspace name or number, or `void` / `bubble`. Try `ghi chu void` for a kept window named “Ghi chú”. |
-| Wheel or Left / Right | Rotate the carousel one window at a time. Enter opens the center card. |
+| Wheel, horizontal scroll or Left / Right | Cycle in either direction. The last card wraps to the first. Enter opens the selected card. |
 | Tab or Shift + Tab | Navigate the workspace bar. Enter selects a workspace. Down returns to the carousel. |
 | Page Up / Page Down | Jump five windows when more than five match, otherwise move one window. |
 | Esc | Cancel a drag, clear the search, then close, one step per press. |
@@ -53,7 +53,9 @@ frame on unmap and releases its pixmap reference. It keeps up to 32 MiB
 of scaled previews (at most 480 × 300 each) in memory. Closing a client
 removes its image. After a restart, eviction or a missing compositor, a
 card can show just its icon and title until the window becomes visible
-again. No preview files are written by the service.
+again. While open, the overlay also caches tilted copies for the visible
+side cards. Closing it releases those copies. The service writes no
+preview files.
 
 The background uses the root wallpaper with a soft blur and a gradient that dims the center by 45%.
 To choose another image, export `WINDOW_EXPOSE_WALLPAPER` with its path

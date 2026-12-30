@@ -9,7 +9,8 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo
 from gtk_render import icon_surface, prefer_cairo, restore_renderer
 from search_match import fold
 
-ALL, VOID = 'all', 'void'
+VOID = 'void'
+TILT = .095
 BASE = (.10, .10, .125)
 TEXT = (.97, .97, .99)
 SUB = (.80, .81, .85)
@@ -55,36 +56,66 @@ def clients(state):
 
 def matches(card, names, query):
     group = card.group
-    group_text = 'Void Bubble' if group == VOID else f'{names[group]} {list(names).index(group)}'
+    group_text = 'Void Bubble' if group == VOID else f'{names[group]} {list(names).index(group) + 1}'
     words = fold(f'{card.title} {card.app} {card.instance} {group_text}')
     return all(token in words for token in fold(query).split())
 
 
-def carousel(w, h, results, selected):
-    """Back to front. The fifth coordinate sets the perspective of each side."""
-    if not results:
-        return {}
-    index = results.index(selected)
+def carousel(w, h, results, position, spread=1):
+    """Slide consecutive slots past the center. Only the window lookup wraps."""
     count = min(len(results), 5)
-    offsets = range(-(count // 2), (count + 1) // 2)
+    if not count:
+        return []
+    first, last = -(count // 2), (count - 1) // 2
     width = min(w * (.55 if count == 1 else .375), h * .93)
     height = min(width * .565, h * .52)
-    center = h * .482
+    center = ((w-width)/2, h*.482-height/2, width, height, 0)
     gap = (w - width) / 2 - w * .044
-    boxes = {}
-    for offset in sorted(offsets, key=abs, reverse=True):
-        wid = results[(index + offset) % len(results)]
-        if not offset:
-            boxes[wid] = ((w-width)/2, center-height/2, width, height, 0)
+    slots = {0: center}
+    for offset in range(first, last+1):
+        if offset == 0:
             continue
-        pair = offset == -1 and count >= 4 or offset == 1 and count == 5
+        pair = abs(offset) == 1 and first < offset < last
         edge = w * .044 + (gap * .42 if pair else 0)
         span = gap * (.84 if pair else 1.02)
-        depth = abs(offset)
-        ch = height * (.92 if depth == 1 else .85)
-        x = edge if offset < 0 else w - edge - span
-        boxes[wid] = (x, h*.5 - ch/2, span, ch, math.copysign(.095, offset))
-    return boxes
+        ch = height * (.92 if abs(offset) == 1 else .85)
+        x = edge if offset < 0 else w-edge-span
+        slots[offset] = (x, h*.5-ch/2, span, ch, math.copysign(TILT, offset))
+
+    # One extra slot crosses each edge during a turn, even for a short list.
+    slots[first-1] = (-slots[first][2]-24, *slots[first][1:])
+    slots[last+1] = (w+24, *slots[last or first][1:4], TILT)
+    base = math.floor(position)
+    fraction = position - base
+    offsets = range(first, last+1+bool(fraction))
+    cards = []
+    for offset in sorted(offsets, key=lambda i: abs(i-fraction), reverse=True):
+        rect = blend(slots[offset], slots[offset-1], fraction)
+        if fraction and offset in (0, 1):
+            # Narrow the two crossing cards so their depth swap stays unobtrusive.
+            x, y, cw, ch, tilt = rect
+            inset = cw * .09 * math.sin(math.pi*fraction)**2
+            rect = x+inset, y, cw-2*inset, ch, tilt
+        if spread < 1:
+            # Let the outside pair unfold just after the inner pair.
+            delay = .14 * max(0, abs(offset-fraction)-1)
+            t = max(0, (spread-delay)/(1-delay))
+            rect = blend(center, rect, t*t*(3-2*t))
+        cards.append((results[(base+offset) % len(results)], rect))
+    return cards
+
+
+def advance(position, velocity, goal, dt):
+    """Exact critically damped spring, with time in seconds."""
+    rate = 28
+    error = position - goal
+    slope = velocity + rate*error
+    decay = math.exp(-rate*dt)
+    error = (error + slope*dt) * decay
+    velocity = (velocity - rate*slope*dt) * decay
+    if abs(error) < .002 and abs(velocity) < .06:
+        return goal, 0
+    return goal + error, velocity
 
 
 def ui_scale(w):
@@ -94,7 +125,7 @@ def ui_scale(w):
 def navigation(w, h, names):
     unit = ui_scale(w)
     widths = [max(52, 31 + min(12, len(name)) * 7) for name in names.values()]
-    widths[0], widths[-1] = 69, 66
+    widths[-1] = 66
     factor = min(unit, w * .97 / (sum(widths) + 12))
     left = (w - sum(widths) * factor) / 2
     tabs = {}
@@ -111,8 +142,7 @@ def inset_at(rect, x):
 
 
 def card_at(boxes, x, y):
-    for wid in reversed(boxes):
-        rect = boxes[wid]
+    for wid, rect in reversed(boxes):
         if contains(rect[:4], x, y):
             inset = inset_at(rect, x)
             if rect[1] + inset <= y < rect[1] + rect[3] - inset:
@@ -190,7 +220,7 @@ def projection(cr, image, rect):
     # Side cards recede horizontally. Keep portrait windows fully visible.
     span = min(w, h * iw/ih)
     left = x + (w-span)/2
-    strips = math.ceil(span / 2)
+    strips = math.ceil(span / 5)
     cr.save()
     cr.set_antialias(cairo.ANTIALIAS_NONE)
     cr.set_source_surface(image)
@@ -255,17 +285,18 @@ class Overview:
     def __init__(self, bubble):
         self.bubble = bubble
         self.previews = bubble.previews
-        self.view, self.selected, self.nav = ALL, None, None
-        self.items, self.icons, self.boxes, self.starts = {}, {}, {}, {}
-        self.scroll = 0
+        self.view = self.selected = self.nav = None
+        self.items, self.icons = {}, {}
+        self.sides = {}
+        self.results = []
+        self.position = self.velocity = self.goal = 0
+        self.spread = 0
         self.hover = self.pressed = self.drag = self.target = None
         self.timer = self.tick_id = None
         self.refocus = False
-        self.duration = 0
         self.opening = True
         self.closing = self.dead = False
         self.action = None
-        self.progress = 1
         self.message = ''
         self.win = Gtk.Window(title='WindowExpose', decorated=False, resizable=False)
         self.area = Gtk.DrawingArea()
@@ -293,8 +324,9 @@ class Overview:
         motion = Gtk.EventControllerMotion()
         motion.connect('motion', self.motion)
         self.area.add_controller(motion)
-        scroll = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL)
+        scroll = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.BOTH_AXES)
         scroll.connect('scroll', self.wheel)
+        scroll.connect('scroll-end', self.snap)
         scroll.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
         self.win.add_controller(scroll)
         gesture = Gtk.GestureDrag(button=1)
@@ -357,7 +389,7 @@ class Overview:
                 screen['x'], screen['y'], screen['width']//self.scale, screen['height']//self.scale):
             self.close()
             return False
-        names = {ALL: 'All Windows'}
+        names = {}
         active = set()
         focused = None
         for monitor in state['monitors']:
@@ -369,7 +401,7 @@ class Overview:
         names[VOID] = 'Void'
         self.active, self.names = active, names
         if self.view not in names:
-            self.view = ALL
+            self.view = next(m['focusedDesktopId'] for m in state['monitors'] if m['id'] == self.monitor_id)
         if self.nav not in names:
             self.nav = None
         slots = {s['id']: s for s in self.bubble.slots}
@@ -391,7 +423,7 @@ class Overview:
             items[wid] = Card(wid, VOID if slot else desktop, self.previews.title(wid) or app,
                               app, instance, rect, visible)
         self.items = items
-        if self.selected is None:
+        if self.opening and self.selected is None and focused in items and items[focused].group == self.view:
             self.selected = focused
         if self.pressed and self.pressed not in items and self.pressed not in names:
             self.cancel_drag()
@@ -402,60 +434,49 @@ class Overview:
             self.previews.focus(self.xid)
         return False
 
-    def reflow(self, scrolling=False):
+    def reflow(self):
         names = self.names
         self.groups = {group: [] for group in names}
         for wid, card in self.items.items():
             self.groups[card.group].append(wid)
-        self.groups[ALL] = sorted(self.items, key=lambda w: self.items[w].group == VOID)
         query = self.entry.get_text()
-        self.results = [wid for wid in self.groups[self.view] if matches(self.items[wid], names, query)]
-        if self.selected not in self.results:
-            self.selected = self.results[0] if self.results else None
+        results = [wid for wid in self.groups[self.view] if matches(self.items[wid], names, query)]
+        if results != self.results or (self.selected is not None and self.selected not in results):
+            self.results = results
+            if self.selected not in results:
+                self.selected = results[0] if results else None
+            self.position = self.goal = results.index(self.selected) if results else 0
+            self.velocity = 0
+            self.hover = None
+            self.spread = 0
         self.tabs = navigation(self.w, self.h, names)
-        boxes = carousel(self.w, self.h, self.results, self.selected)
-        if not self.duration or boxes != self.boxes:
-            current = self.positions()
-            self.starts = {}
-            for wid, rect in boxes.items():
-                if wid in current:
-                    self.starts[wid] = current[wid]
-                elif scrolling:
-                    _, y, w, h, tilt = rect
-                    self.starts[wid] = (-w if tilt < 0 else self.w, y, w, h, tilt)
-                else:
-                    self.starts[wid] = self.origin(wid)
-            self.boxes = boxes
-            self.animate(300 if not self.duration else 220)
+        if self.spread < 1:
+            self.animate()
         self.area.queue_draw()
 
-    def origin(self, wid):
-        card = self.items[wid]
-        if card.visible and card.group != VOID:
-            x, y, w, h = card.rect
-            if self.mx <= x < self.mx + self.w*self.scale and self.my <= y < self.my + self.h*self.scale:
-                return ((x-self.mx)/self.scale, (y-self.my)/self.scale, w/self.scale, h/self.scale, 0)
-        return (*self.tabs[card.group], 0)
-
-    def animate(self, duration):
-        self.duration = duration * 1000
-        self.started = GLib.get_monotonic_time()
-        self.progress = 0
+    def animate(self):
         if not self.tick_id:
+            self.last_frame = GLib.get_monotonic_time()
             self.tick_id = self.area.add_tick_callback(self.tick)
 
     def tick(self, _widget, clock):
-        elapsed = (clock.get_frame_time() - self.started) / self.duration
-        self.progress = 1 - (1 - max(0, min(1, elapsed))) ** 3
-        if self.opening and not self.closing:
-            self.win.set_opacity(min(1, self.progress * 1.4))
+        now = clock.get_frame_time()
+        dt = max(0, (now-self.last_frame) / 1_000_000)
+        self.last_frame = now
         if self.closing:
-            self.win.set_opacity(max(.01, 1 - self.progress ** 3))
+            self.spread = max(0, self.spread-dt/.20)
+            self.win.set_opacity(max(.01, self.spread))
+        else:
+            self.spread = min(1, self.spread+dt/.32)
+            if self.opening:
+                self.win.set_opacity(min(1, self.spread*2.5))
+                self.opening = self.spread < 1
+            self.position, self.velocity = advance(self.position, self.velocity, self.goal, dt)
         self.area.queue_draw()
-        if self.progress < 1:
+        moving = self.spread < 1 or self.position != self.goal or self.velocity != 0
+        if (self.closing and self.spread > 0) or (not self.closing and moving):
             return True
         self.tick_id = None
-        self.opening = False
         if self.closing:
             self.destroy()
         return False
@@ -466,9 +487,7 @@ class Overview:
         self.closing = True
         self.action = action
         self.cancel_drag()
-        self.starts = self.positions()
-        self.boxes = {wid: self.origin(wid) for wid in self.starts}
-        self.animate(220)
+        self.animate()
 
     def destroy(self):
         if self.dead:
@@ -486,6 +505,7 @@ class Overview:
         self.win.get_display().sync()
         self.area = self.entry = self.win = self.bg = None
         self.icons.clear()
+        self.sides.clear()
         self.bubble.overview = None
         self.bubble.changed()
         if self.action:
@@ -506,10 +526,10 @@ class Overview:
         if key in self.items:
             self.close(lambda: self.bubble.activate_window(key))
         elif key in self.names:
-            if key == self.view and key not in (ALL, VOID):
+            if key == self.view and key != VOID:
                 self.close(lambda: self.bubble.activate_desktop(key))
                 return
-            self.view, self.nav = key, key if key not in (VOID, ALL) else None
+            self.view, self.nav = key, key if key != VOID else None
             self.message = ''
             self.reflow()
 
@@ -548,25 +568,29 @@ class Overview:
         self.area.queue_draw()
         return True
 
-    def turn(self, step):
-        if self.results:
-            index = self.results.index(self.selected)
-            self.selected = self.results[(index + step) % len(self.results)]
-            self.nav = self.hover = None
-            self.reflow(scrolling=abs(step) == 1)
+    def turn(self, step, smooth=False):
+        if len(self.results) < 2:
+            return
+        self.goal = self.goal + step if smooth else round(self.goal) + step
+        self.selected = self.results[round(self.goal) % len(self.results)]
+        self.nav = self.hover = None
+        self.animate()
 
-    def wheel(self, controller, _dx, dy):
-        if not self.pressed and not self.closing and len(self.results) > 1:
-            self.scroll += dy / 45 if controller.get_unit() == Gdk.ScrollUnit.SURFACE else dy
-            if abs(self.scroll) >= 1:
-                self.turn(1 if self.scroll > 0 else -1)
-                self.scroll = 0
+    def wheel(self, controller, dx, dy):
+        if not self.pressed and not self.closing:
+            delta = dx if abs(dx) > abs(dy) else dy
+            if controller.get_unit() == Gdk.ScrollUnit.SURFACE:
+                self.turn(delta / 90, smooth=True)
+            elif delta:
+                self.turn(round(delta) or (1 if delta > 0 else -1))
         return True
 
+    def snap(self, _controller):
+        if not self.closing and self.goal != round(self.goal):
+            self.turn(0)
+
     def positions(self):
-        if self.progress == 1:
-            return self.boxes
-        return {wid: blend(self.starts[wid], rect, self.progress) for wid, rect in self.boxes.items()}
+        return carousel(self.w, self.h, self.results, self.position, self.spread)
 
     def hit(self, x, y):
         for key, rect in self.tabs.items():
@@ -581,7 +605,7 @@ class Overview:
         if self.hover != key:
             self.hover = key
             self.area.set_cursor_from_name('pointer' if key else 'default')
-            if key in self.boxes:
+            if key in self.items:
                 self.nav = None
             self.area.queue_draw()
 
@@ -598,7 +622,7 @@ class Overview:
         self.area.set_cursor_from_name('grabbing')
         key = self.hit(*self.drag)
         group = self.items[self.pressed].group
-        self.target = key if key in self.tabs and key not in (ALL, group) else None
+        self.target = key if key in self.tabs and key != group else None
         if key == VOID and not self.bubble.enabled:
             self.target = None
         self.area.queue_draw()
@@ -635,7 +659,7 @@ class Overview:
         return self.icons[key]
 
     def draw_navigation(self, cr):
-        x, y, _, h = self.tabs[ALL]
+        x, y, _, h = next(iter(self.tabs.values()))
         rounded(cr, (x-6, y-4, self.w-2*x+12, h+8), 10, BASE, .78)
         for key, rect in self.tabs.items():
             x, y, w, h = rect
@@ -645,9 +669,7 @@ class Overview:
                 rounded(cr, rect, 7, TEAL if key == self.target else TEXT,
                         .18 if key in (self.view, self.target) else .09)
             label = self.names[key]
-            if key == ALL:
-                label = '⌘  All'
-            elif key == VOID and not self.bubble.enabled:
+            if key == VOID and not self.bubble.enabled:
                 label = 'Void off'
             count = str(len(self.groups[key]))
             size = min(13*self.unit, max(9, w*.23))
@@ -659,7 +681,7 @@ class Overview:
             if key in self.active:
                 rounded(cr, (start+name_w/2-7, y+h-3, 14, 2), 1, TEXT)
         key = None if self.drag else self.hover or self.nav
-        if key in self.tabs and key not in (ALL, VOID) and self.groups[key]:
+        if key in self.tabs and key != VOID and self.groups[key]:
             x, y, w, h = self.tabs[key]
             pw = min(self.h*.20, 160*self.unit)
             px = max(6, min(self.w-pw-6, x+(w-pw)/2))
@@ -674,20 +696,48 @@ class Overview:
                 if image:
                     paint(cr, image, tile)
 
+    def paint_preview(self, cr, wid, image, rect):
+        x, y, w, h, tilt = rect
+        if abs(tilt) != TILT:
+            projection(cr, image, rect)
+            return
+
+        # All side slots use the same tilt. Cache the projection at thumbnail
+        # resolution, then just scale and translate it while scrolling.
+        key = wid, tilt
+        cached = self.sides.get(key)
+        if not cached or cached[0] is not image:
+            sw, sh = image.get_width(), image.get_height()
+            side = cairo.ImageSurface(cairo.FORMAT_RGB24, sw, sh)
+            projection(cairo.Context(side), image, (0, 0, sw, sh, tilt))
+            self.sides[key] = image, side
+        side = self.sides[key][1]
+        span = min(w, h*side.get_width()/side.get_height())
+        cr.save()
+        cr.translate(x+(w-span)/2, y)
+        cr.scale(span/side.get_width(), h/side.get_height())
+        cr.set_source_surface(side)
+        cr.paint()
+        cr.restore()
+
     def card(self, cr, wid, rect, ghost=False):
         item = self.items[wid]
         x, y, w, h, tilt = rect
-        selected = wid == self.selected or ghost
+        focus = 1 if ghost else max(0, 1-abs(tilt)/TILT)
         hover = wid == self.hover and not self.drag
         if hover:
             grow = .012*w
             x, y, w, h = x-grow, y-grow*h/w, w+2*grow, h+2*grow*h/w
             rect = x, y, w, h, tilt
         radius = min(16, .04*h)
-        for spread in range(2, 21, 2):
+        cr.save()
+        cr.set_fill_rule(cairo.FILL_RULE_EVEN_ODD)
+        for spread in (3, 9, 15):
             outline(cr, (x-spread, y-spread*.55, w+2*spread, h+2*spread, tilt), radius+spread)
-            cr.set_source_rgba(*BLACK, (22-spread) * (.004 if selected else .002))
+            outline(cr, rect, radius)
+            cr.set_source_rgba(*BLACK, (22-spread) * .005 * (1+focus))
             cr.fill()
+        cr.restore()
         outline(cr, rect, radius)
         cr.save()
         cr.clip()
@@ -695,7 +745,7 @@ class Overview:
         cr.paint()
         image = self.previews.images.get(wid)
         if image:
-            projection(cr, image, rect)
+            self.paint_preview(cr, wid, image, rect)
         else:
             gradient = cairo.LinearGradient(x, y, x+w, y+h)
             gradient.add_color_stop_rgb(0, .22, .23, .29)
@@ -706,20 +756,20 @@ class Overview:
             if icon := self.icon(item):
                 paint(cr, icon, (x+(w-size)/2, y+(h-size)/2, size, size))
         dimmed = self.drag and wid == self.pressed and not ghost
-        if not selected or dimmed:
-            cr.set_source_rgba(*BLACK, .58 if dimmed else .04 if hover else .22)
+        if focus < 1 or dimmed:
+            cr.set_source_rgba(*BLACK, .58 if dimmed else (.04 if hover else .22) * (1-focus))
             cr.paint()
         cr.restore()
-        pad = 4*self.unit if selected else 0
+        pad = 4*self.unit*focus
         outline(cr, (x-pad, y-pad, w+2*pad, h+2*pad, tilt), radius+pad)
-        cr.set_source_rgba(*TEXT, .82 if selected or hover else .20)
-        cr.set_line_width(2 if selected else 1)
+        cr.set_source_rgba(*TEXT, .82 if hover else .20 + focus*.62)
+        cr.set_line_width(1+focus)
         cr.stroke()
 
     def caption(self, cr, wid, rect, front):
         item = self.items[wid]
         x, y, w, h, tilt = rect
-        left, right = x, x+w
+        left, right = max(x, 0), min(x+w, self.w)
         for other in front:
             if tilt < 0:
                 right = min(right, other[0])
@@ -736,7 +786,7 @@ class Overview:
         sw = suffix.get_pixel_size()[0]
         title = layout_for(cr, item.title, size, available-sw)
         tw = title.get_pixel_size()[0]
-        cy = y+h+min(46*self.unit, self.h*.055) * (.81 if tilt else 1)
+        cy = y+h+min(46*self.unit, self.h*.055) * (1 - 2*abs(tilt))
         start = (left+right-space-sw-tw)/2
         if icon:
             paint(cr, icon, (start, cy-size*.65, size*1.3, size*1.3))
@@ -761,12 +811,14 @@ class Overview:
             empty_void = self.view == VOID and self.bubble.enabled and not self.groups[VOID]
             hint = 'Drag a window to Void to keep it in Bubble' if empty_void else 'Select another workspace or search again'
             text(cr, hint, 0, h/2+36, 16, SUB, w, True)
-        for wid, rect in self.positions().items():
+        cards = self.positions()
+        visible = {(wid, rect[4]) for wid, rect in cards}
+        self.sides = {key: value for key, value in self.sides.items() if key in visible}
+        for wid, rect in cards:
             self.card(cr, wid, rect)
-        if self.progress > .7 and not self.closing:
+        if self.spread > .7 and not self.closing:
             front = []
-            for wid in reversed(self.boxes):
-                rect = self.boxes[wid]
+            for wid, rect in reversed(cards):
                 self.caption(cr, wid, rect, front)
                 front.append(rect)
         if self.drag:
@@ -777,8 +829,8 @@ class Overview:
         self.draw_navigation(cr)
         footer = h - self.bottom*.46
         info = self.message or f'{len(self.results)} window' + ('s' if len(self.results) != 1 else '')
-        if len(self.results) > len(self.boxes):
-            info += f'    ·    {self.results.index(self.selected)+1} / {len(self.results)}  ↕'
+        if len(self.results) > 5:
+            info += f'    ·    {round(self.position) % len(self.results)+1} / {len(self.results)}  ↔'
         room = (w-min(416, w*.65))/2 - self.margin - 6 if self.entry.get_text() else w*.35
         text(cr, info, self.margin, footer, 12*self.unit, TEXT, room)
         if w >= 900 or not self.entry.get_text():

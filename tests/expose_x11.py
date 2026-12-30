@@ -68,6 +68,10 @@ def exercise(folder):
           'mousemove', str(target), '42', 'sleep', '.09', 'mouseup', '1')
         time.sleep(.45)
 
+    def select_tab(xpos):
+        x('mousemove', str(xpos), '42', 'click', '1')
+        time.sleep(.4)
+
     def bubble():
         return json.loads((folder / 'window-bubble.json').read_text())
 
@@ -99,7 +103,7 @@ def exercise(folder):
         wait(lambda: x('search', '--onlyvisible', '--name', '^Editor$'))
         wait(lambda: command('bspc', 'query', '-N', '-n', 'focused.window') != wid)
         toggle()
-        x('click', '5')
+        x('click', '--repeat', '3', '--delay', '42', '5')
         time.sleep(.3)
         x('key', 'Return')
         wait(lambda: not visible() and command('bspc', 'query', '-N', '-n', 'focused.window') == wid)
@@ -107,12 +111,12 @@ def exercise(folder):
         x('mousemove', '210', '520', 'click', '1')
         wait(lambda: not visible() and command('bspc', 'query', '-N', '-n', 'focused.window') != wid)
         toggle()
-        drag(690, source=210)  # All, I, II, III, Void
+        drag(658, source=210)  # I, II, III, Void
         assert desktop() == 'III' and visible()
         assert command('bspc', 'query', '-D', '-d', 'focused', '--names') == 'I'
         stop(second)
-        time.sleep(.45)
-        drag(746)
+        select_tab(658)  # III
+        drag(715)
         assert node()['hidden'] and bubble()['slots'][0]['id'] == int(wid, 16)
         toggle()
         daemon.kill()
@@ -120,21 +124,24 @@ def exercise(folder):
         start(BIN / 'window-bubble', '--daemon')
         wait(lambda: x('search', '--onlyvisible', '--name', '^WindowBubble$'))
         toggle()
+        select_tab(715)  # Void
         x('type', 'ghi chu void')
         time.sleep(.3)
         x('key', 'Return')
         wait(lambda: not visible() and bubble()['opened'] == int(wid, 16))
         wait(lambda: node()['sticky'] and not node()['hidden'])
         toggle()
+        select_tab(715)
         command(BIN / 'window-bubble', '--off')
-        drag(640)
+        drag(609)
         assert visible() and not bubble()['slots'] and desktop() == 'II'
         assert not node()['sticky'] and not node()['hidden']
         assert node()['client']['state'] == 'tiled' and node()['client']['layer'] == 'normal'
-        drag(746)
+        select_tab(609)  # II
+        drag(715)
         assert not bubble()['slots'] and not node()['hidden']
         command(BIN / 'window-bubble', '--on')
-        drag(746)
+        drag(715)
         assert node()['hidden']
         stop(client)
         wait(lambda: not bubble()['slots'])
