@@ -7,16 +7,22 @@ import json
 import math
 import os
 from pathlib import Path
+from queue import SimpleQueue
 import re
 import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from urllib.parse import unquote
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # island_cat lives next to this file
+from gtk_render import prefer_cairo, restore_renderer
+
+# island_cat also imports GTK, which reads the backend options only once.
+_renderer_defaults = prefer_cairo() if __name__ == '__main__' and '--daemon' in sys.argv else ()
 from island_cat import (  # noqa: E402,F401
     BreakClock, NEAR_PX, CAT_COLORS, CAT_FLEE_FRAMES, CAT_SPRITES, Cat, FOOD_SPRITES, STROLL_TITLE, Stroll,
     Typing, X11, cat_mood, decayed, flee_offset, food_kind, pet_reaction, shift_eyes,
@@ -565,7 +571,7 @@ def probe_mic():
         sources = subprocess.check_output(
             ['pactl', 'list', 'short', 'sources'],
             text=True, stderr=subprocess.DEVNULL, timeout=0.6,
-        )
+        ) if out.strip() else ''
         # Only real inputs count: speaker monitors (the kew wave, system-audio
         # recording) are not the microphone.
         mics = {row.split('\t')[0] for row in sources.splitlines()
@@ -632,6 +638,8 @@ class WaveMeter:
         self.on_levels = on_levels
         self.stop = None
         self.proc = None
+        self.lock = threading.Lock()
+        self.pending = None
 
     def set_active(self, active):
         if active and self.stop is None:
@@ -640,8 +648,17 @@ class WaveMeter:
         elif not active and self.stop is not None:
             self.stop.set()
             self.stop = None
-            if self.proc is not None:
-                self.proc.kill()  # unblocks the read
+            with self.lock:
+                if self.proc is not None:
+                    self.proc.kill()  # unblocks the read
+
+    def _deliver(self):
+        with self.lock:
+            stop, levels = self.pending
+            self.pending = None
+        if not stop.is_set():
+            self.on_levels(levels)
+        return False
 
     def _run(self, stop):
         while not stop.is_set():
@@ -650,25 +667,41 @@ class WaveMeter:
                 stop.wait(1)
                 continue
             try:
-                proc = self.proc = subprocess.Popen(
+                proc = subprocess.Popen(
                     ['parec', f'--monitor-stream={index}', '--raw', '--format=s16le',
                      f'--rate={WAVE_RATE}', '--channels=1', '--latency-msec=40'],
                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 )
             except OSError:
                 return
-            checked = time.monotonic()
-            while not stop.is_set():
-                data = proc.stdout.read(WAVE_CHUNK * 2)
-                if len(data) < WAVE_CHUNK * 2:
-                    break
-                GLib.idle_add(self.on_levels, spectrum(array('h', data)))
-                if time.monotonic() - checked > 1:
-                    checked = time.monotonic()
-                    if kew_stream() != index:  # new track, new stream
+            try:
+                with self.lock:
+                    if stop.is_set():  # hidden while pactl or Popen was running
+                        return
+                    self.proc = proc
+                checked = time.monotonic()
+                while not stop.is_set():
+                    data = proc.stdout.read(WAVE_CHUNK * 2)
+                    if len(data) < WAVE_CHUNK * 2:
                         break
-            proc.kill()
-            proc.wait()
+                    levels = spectrum(array('h', data))
+                    with self.lock:
+                        if stop.is_set():
+                            break
+                        if self.pending is None:
+                            GLib.idle_add(self._deliver)
+                        self.pending = stop, levels
+                    if time.monotonic() - checked > 1:
+                        checked = time.monotonic()
+                        if kew_stream() != index:  # new track, new stream
+                            break
+            finally:
+                with self.lock:
+                    if self.proc is proc:
+                        self.proc = None
+                proc.kill()
+                proc.wait()
+                proc.stdout.close()
             stop.wait(0.2)
 
 
@@ -913,6 +946,7 @@ class DynamicIsland:
         self.hovered = False  # the pointer has been over the open island (a command-opened one stays until then)
         self.poll_id = None
         self._probing = False
+        self._probes = SimpleQueue()
         self.cam_proc = None
         self.rec_proc = None
         self.rec_started = 0.0
@@ -936,6 +970,7 @@ class DynamicIsland:
         self._off_anim = None
         self._off_anim_started = False
         self.tray = []          # (kind, value) held for drag and drop, gone on logout
+        self._tray_images = {}
         self._dragging = False
         self.levels = [0.0] * len(WAVE_BANDS)
         self.wave_peak = 0.02
@@ -1225,6 +1260,7 @@ class DynamicIsland:
         self.window.set_child(self.overlay)
         self.window.connect('close-request', lambda *_: True)
         self.window.realize()
+        restore_renderer(_renderer_defaults)
         self.position_canvas(force=True)
         self.layout_island()
         self.window.set_visible(False)
@@ -1236,6 +1272,7 @@ class DynamicIsland:
             self.cat.pointer = self._cat_pointer
             self.cat.x11 = self.x11
         self._start_raise_watcher()
+        threading.Thread(target=self._probe_loop, daemon=True).start()
         self.refresh_status(force=True)
         self.poll_id = GLib.timeout_add(POLL_MS, self.refresh_status)
         # Runs even while hidden: battery alerts and the countdown.
@@ -1272,9 +1309,18 @@ class DynamicIsland:
             return text_items(value)
         if isinstance(value, Gdk.Texture):  # bare image data: give it a file in tmpfs
             folder = RUNTIME / 'dynamic-island-tray'
-            folder.mkdir(mode=0o700, exist_ok=True)
-            path = folder / f'image-{time.strftime("%H%M%S")}-{time.monotonic_ns() % 1000}.png'
-            return [('file', str(path))] if value.save_to_png(str(path)) else []
+            try:
+                folder.mkdir(mode=0o700, exist_ok=True)
+                with tempfile.NamedTemporaryFile(dir=folder, prefix='image-', suffix='.png', delete=False) as tmp:
+                    path = Path(tmp.name)
+                if not value.save_to_png(str(path)):
+                    path.unlink(missing_ok=True)
+                    return []
+                item = ('file', str(path))
+                self._tray_images[item] = path.stat()
+            except OSError:
+                return []
+            return [item]
         return [('file', f.get_path()) if f.get_uri_scheme() == 'file' else ('link', f.get_uri())
                 for f in value.get_files()]
 
@@ -1308,6 +1354,9 @@ class DynamicIsland:
     def _on_drop(self, _target, value, _x, _y):
         if self._dragging:
             return False  # one of our own chips
+        if isinstance(value, Gdk.Texture) and len(self.tray) >= TRAY_MAX:
+            self.peek('󰉋', f'Tray full ({TRAY_MAX} items), skipped 1', ms=2500)
+            return False
         items = self._dropped_items(value)
         self.tray, rejected = add_to_tray(self.tray, items)
         self._update_tray()
@@ -1317,9 +1366,22 @@ class DynamicIsland:
             self.peek('󰉋', f'Tray full ({TRAY_MAX} items), skipped {rejected}', ms=2500)
         return bool(items)
 
+    def _discard_image(self, item):
+        original = self._tray_images.pop(item, None)
+        if original is None:
+            return
+        path = Path(item[1])
+        try:
+            current = path.lstat()
+            if os.path.samestat(current, original) and current.st_mtime_ns == original.st_mtime_ns:
+                path.unlink()
+        except OSError:
+            pass  # already gone or unavailable, leave it to the session cleanup
+
     def _remove_from_tray(self, item):
         if item in self.tray:
             self.tray.remove(item)
+            self._discard_image(item)
             self._update_tray()
 
     def _drag_done(self):
@@ -1349,8 +1411,15 @@ class DynamicIsland:
         if kind != 'file':  # text fields take links and snippets as plain text
             offers.append(Gdk.ContentProvider.new_for_value(GObject.Value(GObject.TYPE_STRING, value)))
         source.set_content(Gdk.ContentProvider.new_union(offers))
+        def end(*_):
+            # A recipient can open the URI asynchronously. Cancelled drags have
+            # already reset _dragging and their temporary images remain ours.
+            if self._dragging:
+                self._tray_images.pop(item, None)
+            self._drag_done()
+
         source.connect('drag-begin', lambda *_: setattr(self, '_dragging', True))
-        source.connect('drag-end', lambda *_: self._drag_done())
+        source.connect('drag-end', end)
         source.connect('drag-cancel', lambda *_: self._drag_done())
         name.add_controller(source)
         close = self._btn('󰅖', lambda: self._remove_from_tray(item))
@@ -1866,8 +1935,10 @@ class DynamicIsland:
         surface = overlay.get_surface()
         if surface is not None:
             xid = str(surface.get_xid())
+            # bspwm leaves the picker unmanaged. Map it before giving it Escape.
+            surface.get_display().sync()
             subprocess.run(
-                ['xdotool', 'windowmove', xid, str(mon_x), str(mon_y), 'windowraise', xid],
+                ['xdotool', 'windowmove', xid, str(mon_x), str(mon_y), 'windowraise', xid, 'windowfocus', xid],
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
             )
         return False
@@ -1995,10 +2066,16 @@ class DynamicIsland:
         cam_live = self._cam_proc_alive()
         rec_active = self._rec_proc_alive()
         rec_elapsed = format_elapsed(time.monotonic() - self.rec_started) if rec_active else ''
-        threading.Thread(
-            target=self._probe_worker, args=(cam_live, rec_active, rec_elapsed), daemon=True,
-        ).start()
+        self._probes.put((cam_live, rec_active, rec_elapsed))
         return True
+
+    def _probe_loop(self):
+        # _probing admits at most one request until GTK applies its result.
+        while (request := self._probes.get()) is not None:
+            try:
+                self._probe_worker(*request)
+            except Exception:
+                sys.excepthook(*sys.exc_info())
 
     def _probe_worker(self, cam_live, rec_active, rec_elapsed):
         try:
@@ -2478,6 +2555,9 @@ class DynamicIsland:
         return True
 
     def shutdown(self):
+        self._probes.put(None)
+        for item in list(self._tray_images):
+            self._discard_image(item)
         self._stop_off_countdown()
         self.wave.set_active(False)
         if self._bspc_sub is not None and self._bspc_sub.poll() is None:

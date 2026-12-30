@@ -3,6 +3,8 @@ from pathlib import Path
 import math
 import runpy
 import subprocess
+import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -11,6 +13,101 @@ MODULE = runpy.run_path(str(ROOT / 'local/.local/bin/dynamic-island'))
 
 
 class DynamicIslandTests(unittest.TestCase):
+    def test_image_drop_uses_distinct_files_and_cleans_up_on_remove(self):
+        app = MODULE['DynamicIsland']()
+        app._update_tray = mock.Mock()
+        gdk, glib = MODULE['Gdk'], MODULE['GLib']
+        texture = gdk.MemoryTexture.new(1, 1, gdk.MemoryFormat.R8G8B8A8, glib.Bytes.new(b'\x12\x34\x56\xff'), 4)
+        with tempfile.TemporaryDirectory() as root, \
+             mock.patch.dict(app._dropped_items.__globals__, RUNTIME=Path(root)):
+            for _ in range(2):
+                self.assertTrue(app._on_drop(None, texture, 0, 0))
+            self.assertEqual(len(app.tray), 2)
+            for item in list(app.tray):
+                path = Path(item[1])
+                self.assertTrue(path.read_bytes().startswith(b'\x89PNG'))
+                app._remove_from_tray(item)
+                self.assertFalse(path.exists())
+
+    def test_single_status_worker_reuses_thread_and_recovers_from_failed_request(self):
+        app = MODULE['DynamicIsland']()
+        app._probe_all = mock.Mock(side_effect=[ValueError('bad title'), None])
+        for recording in (True, False):
+            app._probes.put((False, recording, ''))
+        app._probes.put(None)
+        with mock.patch.object(MODULE['sys'], 'excepthook') as report:
+            app._probe_loop()
+        report.assert_called_once()
+        self.assertEqual(app._probe_all.call_count, 2)
+        self.assertFalse(app._probing)
+
+    def test_only_discard_our_unchanged_unshared_images(self):
+        app = MODULE['DynamicIsland']()
+        app._update_tray = mock.Mock()
+        with tempfile.TemporaryDirectory() as root:
+            for kind in ('temporary', 'original', 'shared', 'replaced', 'missing'):
+                path = Path(root) / kind
+                path.write_bytes(b'image')
+                item = ('file', str(path))
+                app.tray.append(item)
+                if kind not in ('original', 'shared'):
+                    app._tray_images[item] = path.stat()
+                if kind == 'replaced':
+                    other = path.with_suffix('.tmp')
+                    other.write_bytes(b'other')
+                    other.replace(path)
+                if kind == 'missing':
+                    path.unlink()
+                app._remove_from_tray(item)
+                self.assertEqual(path.exists(), kind not in ('temporary', 'missing'))
+            self.assertFalse(app.tray)
+            self.assertFalse(app._tray_images)
+
+    def test_full_tray_does_not_write_image(self):
+        app = MODULE['DynamicIsland']()
+        app.tray = [('text', str(i)) for i in range(MODULE['TRAY_MAX'])]
+        app.peek = mock.Mock()
+        app._dropped_items = mock.Mock()
+        texture = mock.Mock(spec=MODULE['Gdk'].Texture)
+        self.assertFalse(app._on_drop(None, texture, 0, 0))
+        app._dropped_items.assert_not_called()
+        app.peek.assert_called_once()
+
+    def test_wave_stop_during_process_start_reaps_the_new_reader(self):
+        meter = MODULE['WaveMeter'](mock.Mock())
+        stop = meter.stop = threading.Event()
+        proc = mock.Mock()
+        def spawn(*args, **kwargs):
+            meter.set_active(False)
+            return proc
+        with mock.patch.dict(meter._run.__globals__, kew_stream=lambda: 3), \
+             mock.patch.object(MODULE['subprocess'], 'Popen', side_effect=spawn):
+            meter._run(stop)
+        proc.kill.assert_called_once()
+        proc.wait.assert_called_once()
+        proc.stdout.close.assert_called_once()
+        proc.stdout.read.assert_not_called()
+        self.assertIsNone(meter.proc)
+
+    def test_audio_backlog_has_one_callback_and_drops_stale_levels(self):
+        meter = MODULE['WaveMeter'](mock.Mock())
+        stop = meter.stop = threading.Event()
+        proc = mock.Mock()
+        def chunks(_size):
+            if proc.stdout.read.call_count == 4:
+                meter.set_active(False)
+                return b''
+            return bytes(_size)
+        proc.stdout.read.side_effect = chunks
+        with mock.patch.dict(meter._run.__globals__, kew_stream=lambda: 3), \
+             mock.patch.object(MODULE['subprocess'], 'Popen', return_value=proc), \
+             mock.patch.object(MODULE['GLib'], 'idle_add') as idle:
+            meter._run(stop)
+        idle.assert_called_once()
+        idle.call_args.args[0]()
+        meter.on_levels.assert_not_called()
+        self.assertIsNone(meter.pending)
+
     def test_collapsed_and_expanded_geometry_flush_top_centered(self):
         canvas = MODULE['canvas_geometry']
         rect = MODULE['island_rect']
@@ -113,9 +210,11 @@ class DynamicIslandTests(unittest.TestCase):
         # (recording streams, expected active): real mic, speaker monitor, kew wave, nothing
         for outputs, active in (('9\t2\t5\n', True), ('9\t1\t5\n', False),
                                 ('9\t4294967295\t5\n', False), ('', False)):
+            replies = {'source-outputs': outputs, 'sources': sources, '@DEFAULT_AUDIO_SOURCE@': 'Volume: 1.00 [MUTED]\n'}
             with mock.patch.object(MODULE['subprocess'], 'check_output',
-                                   side_effect=[outputs, sources, 'Volume: 1.00 [MUTED]\n']):
+                                   side_effect=lambda args, **_: replies[args[-1]]) as run:
                 self.assertEqual(MODULE['probe_mic'](), (active, True), outputs)
+                self.assertEqual(run.call_count, 3 if outputs else 2)
 
     def test_probe_camera_parses_fuser_pids(self):
         fake = mock.Mock(returncode=0, stdout=' 1234  5678 \n')
