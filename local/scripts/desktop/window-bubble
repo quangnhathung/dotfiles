@@ -112,6 +112,11 @@ def node(wid):
     return value if value and value.get('client') else None
 
 
+def on_desktop(wid, desktop):
+    actual = bspc('query', '-D', '-n', wid)
+    return bool(actual) and int(actual, 16) == int(desktop, 16)
+
+
 def set_geometry(wid, x, y, w, h):
     subprocess.run(['xdotool', 'windowsize', str(wid), str(w), str(h), 'windowmove', str(wid), str(x), str(y)],
                    capture_output=True, timeout=2)
@@ -231,9 +236,9 @@ class X11:
 
 
 def main():
-    command = next((a[2:] for a in sys.argv[1:] if a in ('--daemon', '--on', '--off', '--release-all', '--stop')), None)
+    command = next((a[2:] for a in sys.argv[1:] if a in ('--daemon', '--expose', '--on', '--off', '--release-all', '--stop')), None)
     if command is None:
-        print('Usage: window-bubble --daemon|--on|--off|--release-all|--stop', file=sys.stderr)
+        print('Usage: window-bubble --daemon|--expose|--on|--off|--release-all|--stop', file=sys.stderr)
         return 2
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'shared'))
     from gtk_render import prefer_cairo, restore_renderer
@@ -247,9 +252,13 @@ def main():
     gi.require_version('PangoCairo', '1.0')
     from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, Gtk, Pango, PangoCairo  # noqa: F401
 
+    from window_previews import Previews
+
     class Bubble:
         def __init__(self, app):
             self.x11 = X11()
+            self.overview = None
+            self.previews = Previews(self.x11.root, self.preview_changed)
             prefs = load_json(PREFS, {'enabled': True, 'side': 'left', 'y': 0.25})
             self.enabled, self.side, self.rel_y = prefs['enabled'], prefs['side'], prefs['y']
             self.slots, self.selected, self.opened = [], 0, None
@@ -297,6 +306,39 @@ def main():
 
         # ---------------------------------------------------------- windows
 
+        def snapshot(self):
+            return json.loads(bspc('wm', '-d') or 'null')
+
+        def restore_focus(self):
+            focused = bspc('query', '-N', '-n', 'focused.window')
+            if focused:
+                self.previews.focus(int(focused, 16))
+
+        def activate_desktop(self, desktop):
+            bspc('desktop', hex(desktop), '-f')
+            self.restore_focus()
+
+        def preview_changed(self, wid):
+            if self.expanded and self.index(wid) is not None:
+                self.titles[wid] = self.previews.title(wid)
+                self.area.queue_draw()
+            if self.overview:
+                self.overview.schedule_refresh()
+
+        def toggle_expose(self, *_):
+            if self.overview:
+                self.overview.close()
+            elif not self.drag and not self.press:
+                from window_expose import Overview
+                self.set_expanded(False)
+                self.overview = Overview(self)
+                self.window.set_visible(False)
+                try:
+                    self.overview.show()
+                except Exception:
+                    self.overview.destroy()
+                    raise
+
         def save(self):
             save_json(RUNTIME, {'slots': self.slots, 'selected': self.selected, 'opened': self.opened})
 
@@ -328,7 +370,9 @@ def main():
             self.save()
             if len(self.slots) < 2:
                 self.set_expanded(False)
-            show = bool(self.slots) or self.drag is not None
+            if self.overview:
+                self.overview.schedule_refresh()
+            show = not self.overview and (bool(self.slots) or self.drag is not None)
             if show != self.window.get_visible():
                 if show:
                     self.now.update(self.goal)
@@ -342,24 +386,42 @@ def main():
             self.area.queue_draw()
             GLib.idle_add(self.quit_if_unused)  # idle: at startup "--on" gets to run first
 
+        def keep(self, wid, client, rect):
+            if not self.enabled or not rect:
+                return False
+            return self.store({'id': wid, 'cls': client['className'], 'inst': client['instanceName'],
+                               'state': client['state'], 'layer': client['layer'], 'rect': list(rect)})
+
         def store(self, slot):
             index = self.index(slot['id'])
             if index is not None:  # the opened window was dragged back
                 self.collapse()
-                return
+                return True
+            if not self.overview or slot['id'] in self.previews.pixmaps:
+                self.previews.capture(slot['id'])
             self.slots.append(slot)
             self.select(len(self.slots) - 1)
             self.save()  # before hiding: a crash in between must not lose the window
             bspc('node', hex(slot['id']), '-g', 'sticky=off')
-            bspc('node', hex(slot['id']), '-g', 'hidden=on')
+            if bspc('node', hex(slot['id']), '-g', 'hidden=on') is None:
+                info = node(slot['id'])
+                # A timeout is inconclusive. Don't forget a live, possibly hidden client.
+                if not info or not info['hidden']:
+                    if info or self.previews.geometry(slot['id']) is None:
+                        self.forget(slot['id'])
+                    else:
+                        self.changed()
+                    return False
             self.changed()
+            return True
 
         def open(self, index):
             slot = self.slots[index]
             wid = hex(slot['id'])
             self.collapse()
             if node(slot['id']) is None:
-                self.forget(slot['id'])
+                if self.previews.geometry(slot['id']) is None:
+                    self.forget(slot['id'])
                 return
             self.select(index)
             self.opened = slot['id']
@@ -383,6 +445,7 @@ def main():
             if self.opened is None:
                 return
             wid, self.opened = hex(self.opened), None
+            self.previews.capture(int(wid, 16))
             rect = get_geometry(int(wid, 16))
             if rect:
                 w, h = rect[2:]
@@ -396,23 +459,71 @@ def main():
             """Top-left corner that centres a window of this size on the bubble."""
             return round(self.goal['x'] - w / 2), round(self.goal['y'] - h / 2)
 
-        def put_back(self, slot):
-            """Return a window to the current workspace the way it was."""
+        def put_back(self, slot, desktop='focused', focus=True):
+            """A failed transfer must leave the slot recoverable."""
             wid = hex(slot['id'])
-            if self.opened == slot['id']:
-                self.opened = None
+            if not node(slot['id']):
+                return False
+            was_open = self.opened == slot['id']
             bspc('node', wid, '-g', 'sticky=off')
-            bspc('node', wid, '-d', 'focused')
+            bspc('node', wid, '-d', desktop)
+            if desktop != 'focused' and not on_desktop(wid, desktop):
+                if was_open:
+                    bspc('node', wid, '-g', 'sticky=on')
+                return False
             bspc('node', wid, '-l', slot['layer'])
-            set_geometry(slot['id'], *slot['rect'])  # also for tiled ones: floating them later must not land on the edge
+            set_geometry(slot['id'], *slot['rect'])
             bspc('node', wid, '-t', slot['state'])
             bspc('node', wid, '-g', 'hidden=off')
-            bspc('node', wid, '-f')
+            restored = node(slot['id'])
+            if not restored or restored['hidden']:
+                return False
+            if focus:
+                bspc('node', wid, '-f')
+            return True
 
-        def release(self, index):
+        def release(self, index, desktop='focused', focus=True):
             slot = self.slots[index]
-            self.put_back(slot)  # before saving, so a crash cannot leave it hidden and forgotten
+            if not self.put_back(slot, desktop, focus):
+                if self.previews.geometry(slot['id']) is None:
+                    self.forget(slot['id'])
+                return False
             self.forget(slot['id'])
+            return True
+
+        def drop(self, wid, target):
+            """Recheck membership and destination at drop time, using IDs, never row indexes."""
+            info = node(wid)
+            if not info:
+                return False
+            index = self.index(wid)
+            if target == 'void':
+                if index is not None:
+                    return False
+                return self.keep(wid, info['client'], get_geometry(wid))
+            desktop = hex(target)
+            if not bspc('query', '-D', '-d', desktop):
+                return False
+            if index is not None:
+                return self.release(index, desktop, focus=False)
+            bspc('node', hex(wid), '-d', desktop)
+            return on_desktop(hex(wid), desktop)
+
+        def activate_window(self, wid):
+            info = node(wid)
+            if not info:
+                self.restore_focus()
+                return
+            index = self.index(wid)
+            if index is not None and self.opened != wid:
+                self.open(index)
+                return
+            if index is None:
+                self.collapse()
+            if info['hidden']:
+                bspc('node', hex(wid), '-g', 'hidden=off')
+            bspc('node', hex(wid), '-f')
+            self.previews.focus(wid)
 
         def forget(self, wid):
             index = self.index(wid)
@@ -425,8 +536,8 @@ def main():
             self.changed()
 
         def release_all(self):
-            while self.slots:
-                self.release(0)
+            for slot in self.slots.copy():
+                self.release(self.index(slot['id']))
 
         def set_enabled(self, enabled):
             """Off: takes no new windows, and the daemon quits once the bubble is empty."""
@@ -435,7 +546,7 @@ def main():
             self.changed()
 
         def quit_if_unused(self):
-            if not self.enabled and not self.slots and self.drag is None:
+            if not self.enabled and not self.slots and self.drag is None and not self.overview:
                 app.quit()
             return False
 
@@ -446,13 +557,29 @@ def main():
                 try:
                     with subprocess.Popen(
                             ['bspc', 'subscribe', 'pointer_action', 'node_swap', 'node_remove', 'node_flag', 'node_add',
-                             'node_focus', 'node_stack', 'node_state', 'desktop_focus'],
+                             'node_focus', 'node_stack', 'node_state', 'node_transfer', 'node_geometry',
+                             'desktop', 'monitor'],
                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as sub:
+                        GLib.idle_add(self.resync)
                         for line in sub.stdout:
                             GLib.idle_add(self.on_event, line.split())
                 except OSError:
                     pass
                 time.sleep(1)
+
+        def resync(self):
+            ids = bspc('query', '-N', '-n', '.window')
+            if ids is not None:
+                live = {int(w, 16) for w in ids.split()}
+                for wid in self.previews.watched.keys() - live:
+                    self.previews.forget(wid)
+                for wid in live:
+                    self.previews.watch(wid)
+                for slot in self.slots.copy():
+                    if slot['id'] not in live:
+                        self.forget(slot['id'])
+            if self.overview:
+                self.overview.schedule_refresh()
 
         def on_event(self, event):
             kind = event[0]
@@ -463,7 +590,10 @@ def main():
                     self.window_drag_end()
             elif kind == 'node_swap' and self.drag:
                 self.drag['swaps'].append((event[3], event[6]))
+            elif kind == 'node_add':
+                self.previews.watch(int(event[4], 16))
             elif kind == 'node_remove':
+                self.previews.forget(int(event[3], 16))
                 self.forget(int(event[3], 16))
             elif kind == 'node_flag' and event[4:] == ['hidden', 'off']:
                 # Something else (a notification click) revealed a kept window: open it properly.
@@ -471,13 +601,19 @@ def main():
                 index = self.index(wid)
                 if index is not None and self.opened != wid and not (node(wid) or {'hidden': True})['hidden']:
                     self.open(index)
-            if self.window.get_visible():
+            if self.overview and kind != 'node_stack':
+                # bspwm takes X focus when a client opens or an external hotkey
+                # changes desktops. Keep typing in the visible overview.
+                if kind in ('desktop_focus', 'monitor_focus', 'node_focus', 'node_add', 'node_remove'):
+                    self.overview.refocus = True
+                self.overview.schedule_refresh()
+            elif self.window.get_visible() and kind != 'node_geometry':
                 self.x11.raise_(self.xid)
             return False
 
         def window_drag_begin(self, wid):
             # No bspc until the button is up: bspwm answers nobody while it tracks the pointer.
-            if not self.enabled:
+            if not self.enabled or self.overview:
                 return
             self.drag = {'id': wid, 'rect': get_geometry(wid), 'swaps': [], 'hot': False, 'idle': 0}
             self.set_expanded(False)
@@ -515,13 +651,12 @@ def main():
                 # Dragging a tiled window swaps it with each one it crosses; put those back.
                 for source, target in reversed(drag['swaps']):
                     bspc('node', source, '-s', target)
-                self.store({'id': drag['id'], 'cls': client['className'], 'inst': client['instanceName'], 'state': client['state'],
-                            'layer': client['layer'], 'rect': drag['rect']})
+                self.keep(drag['id'], client, drag['rect'])
             else:
                 self.changed()
 
         def on_any_press(self, *_):
-            if self.x11.pressed() and self.opened is not None:
+            if self.x11.pressed() and self.opened is not None and not self.overview:
                 _x, _y, child, mask = self.x11.pointer()
                 if not mask & SUPER and child != self.opened and self.is_outside(child):
                     self.collapse()
@@ -854,7 +989,8 @@ def main():
         app.quit()
         return False
 
-    handlers = {'on': lambda *_: bubble.set_enabled(True), 'off': lambda *_: bubble.set_enabled(False),
+    handlers = {'expose': bubble.toggle_expose,
+                'on': lambda *_: bubble.set_enabled(True), 'off': lambda *_: bubble.set_enabled(False),
                 'release-all': lambda *_: bubble.release_all(), 'stop': stop}
     for name, handler in handlers.items():
         action = Gio.SimpleAction.new(name, None)
