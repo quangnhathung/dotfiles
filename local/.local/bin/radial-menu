@@ -6,6 +6,7 @@ import ctypes as C
 from collections import OrderedDict
 from dataclasses import dataclass
 import fcntl
+from functools import lru_cache
 import json
 import math
 import logging
@@ -21,7 +22,10 @@ import time
 
 
 PAGE_SIZE = 10
+ICON_LIMIT = 64
+LAYOUT_LIMIT = 128
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # search_match lives next to this file
+from gtk_render import icon_surface, prefer_cairo, restore_renderer
 from search_match import match_rank  # noqa: E402
 
 
@@ -280,6 +284,7 @@ class X11:
 
 def prepare_runtime(x):
     """Warm GTK, native window, fonts and app metadata once per daemon."""
+    forced = prefer_cairo()
     import cairo
     import gi
     gi.require_version('Gtk', '4.0')
@@ -303,6 +308,7 @@ def prepare_runtime(x):
     area = Gtk.DrawingArea()
     window.set_child(area)
     window.realize()
+    restore_renderer(forced)
     display.sync()
     import warnings
     with warnings.catch_warnings():
@@ -315,11 +321,34 @@ def prepare_runtime(x):
     x.lib.XSetClassHint(x.display, xid, C.byref(hint))
     x.lib.XSync(x.display, False)
     cache = {'window': window, 'area': area, 'theme': Gtk.IconTheme.get_for_display(display),
-             'app_icons': None, 'icons': {}, 'layouts': OrderedDict()}
+             'layouts': OrderedDict()}
+
+    @lru_cache(maxsize=1)
+    def application_icons():
+        app_icons = {}
+        for app in Gio.AppInfo.get_all():
+            if not isinstance(app, GioUnix.DesktopAppInfo):
+                continue
+            for key in (app.get_startup_wm_class(), (app.get_id() or '').removesuffix('.desktop'), app.get_executable()):
+                if key and app.get_icon():
+                    app_icons.setdefault(key.casefold(), app.get_icon())
+        return app_icons
+
+    @lru_cache(maxsize=ICON_LIMIT)
+    def icon(instance, app, scale):
+        theme = cache['theme']
+        icons = application_icons()
+        gicon = icons.get(instance) or icons.get(app)
+        if not gicon:
+            gicon = Gio.ThemedIcon.new(app if theme.has_icon(app) else 'application-x-executable')
+        return icon_surface(theme, gicon, 32, scale)
+
+    application_icons()
+    cache['icon'] = icon
 
     def invalidate(*_):
-        cache['app_icons'] = None
-        cache['icons'].clear()
+        application_icons.cache_clear()
+        icon.cache_clear()
 
     cache['theme'].connect('changed', invalidate)
     cache['app_monitor'] = Gio.AppInfoMonitor.get()
@@ -335,19 +364,13 @@ def prepare_runtime(x):
 
 
 def run(args, x, items, handoff=None, cache=None, control=None, warmup=False):
+    own_window = cache is None
+    if own_window:
+        cache = prepare_runtime(x)
     import cairo
-    import io
-    import gi
-    gi.require_version('Gtk', '4.0')
-    gi.require_version('GdkX11', '4.0')
-    gi.require_version('GioUnix', '2.0')
-    gi.require_version('GdkPixbuf', '2.0')
-    from gi.repository import Gtk, Gdk, GLib, GLibUnix, Pango, PangoCairo, Gio, GioUnix, GdkPixbuf
+    from gi.repository import Gdk, GLib, GLibUnix, Pango, PangoCairo
 
-    Gtk.init()
     display = Gdk.Display.get_default()
-    if display is None or not display.__class__.__name__.startswith('X11'):
-        raise RuntimeError('Radial Menu yêu cầu backend GTK X11.')
     try:
         monitor_name = subprocess.check_output(['bspc', 'query', '-M', '-m', 'focused', '--names'], text=True).strip()
     except (OSError, subprocess.CalledProcessError):
@@ -382,44 +405,10 @@ def run(args, x, items, handoff=None, cache=None, control=None, warmup=False):
     # Ignore the opening chord and its autorepeat until both keys are released.
     toggle_armed = not args.sxhkd
     loop = GLib.MainLoop()
-    if cache is None:
-        cache = prepare_runtime(x)
-        own_window = True
-    else:
-        own_window = False
     window = cache['window']
     area = cache['area']
     window.set_opacity(1)
     window.set_default_size(width, height)
-    theme = cache['theme']
-    if cache['app_icons'] is None:
-        app_icons = {}
-        for app in Gio.AppInfo.get_all():
-            if not isinstance(app, GioUnix.DesktopAppInfo):
-                continue
-            for key in (app.get_startup_wm_class(), (app.get_id() or '').removesuffix('.desktop'), app.get_executable()):
-                if key and app.get_icon():
-                    app_icons.setdefault(key.casefold(), app.get_icon())
-        cache['app_icons'] = app_icons
-    app_icons = cache['app_icons']
-    icons = {}
-    for item in items:
-        key = (item.instance.casefold(), item.app.casefold())  # Chrome web apps differ only by instance
-        if key in icons:
-            continue
-        cache_key = (*key, scale)
-        if cache_key in cache['icons']:
-            icons[key] = cache['icons'][cache_key]
-            continue
-        gicon = app_icons.get(key[0]) or app_icons.get(key[1]) or Gio.ThemedIcon.new(key[1] if theme.has_icon(key[1]) else 'application-x-executable')
-        paintable = theme.lookup_by_gicon(gicon, 32, scale, Gtk.TextDirection.NONE, Gtk.IconLookupFlags.PRELOAD)
-        file = paintable.get_file()
-        try:
-            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(file.get_path(), 32 * scale, 32 * scale, True) if file else None
-            icons[key] = cairo.ImageSurface.create_from_png(io.BytesIO(pixbuf.save_to_bufferv('png', [], [])[1])) if pixbuf else None
-        except (GLib.Error, cairo.Error):
-            icons[key] = None
-        cache['icons'][cache_key] = icons[key]
 
     def page_indices():
         return list(range(page * PAGE_SIZE, min((page + 1) * PAGE_SIZE, len(items))))
@@ -474,7 +463,7 @@ def run(args, x, items, handoff=None, cache=None, control=None, warmup=False):
             choose(((page + step) % pages) * PAGE_SIZE)
 
     def text(cr, value, px, py, size, color, font='Adwaita Sans', bold=False, max_width=None, lines=1, outline=False):
-        key = (value, size, color, font, bold, max_width, lines, scale)
+        key = (value, size, font, bold, max_width, lines, scale)
         layouts = cache['layouts']
         layout = layouts.get(key)
         if layout is None:
@@ -493,7 +482,7 @@ def run(args, x, items, handoff=None, cache=None, control=None, warmup=False):
                 layout.set_height(-lines)
                 layout.set_wrap(Pango.WrapMode.WORD_CHAR)
             layouts[key] = layout
-            if len(layouts) > 256:
+            if len(layouts) > LAYOUT_LIMIT:
                 layouts.popitem(last=False)
         else:
             layouts.move_to_end(key)
@@ -551,7 +540,7 @@ def run(args, x, items, handoff=None, cache=None, control=None, warmup=False):
             cr.set_line_width(1 + lift)
             cr.stroke()
             tx, ty = cx + math.cos(angle) * radius * 0.69, cy + math.sin(angle) * radius * 0.69
-            icon = icons.get((item.instance.casefold(), item.app.casefold()))
+            icon = cache['icon'](item.instance.casefold(), item.app.casefold(), scale)
             if icon:
                 cr.save()
                 cr.translate(tx - 16, ty - 39)
@@ -765,7 +754,8 @@ def run(args, x, items, handoff=None, cache=None, control=None, warmup=False):
     try:
         realize(window)
         if warmup:
-            surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, width, height)
+            # Warm all labels and sectors without allocating a monitor-sized bitmap.
+            surface = cairo.RecordingSurface(cairo.CONTENT_COLOR_ALPHA, None)
             draw(area, cairo.Context(surface), width, height)
         else:
             window.set_visible(True)
