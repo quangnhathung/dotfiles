@@ -1,5 +1,6 @@
 #!/usr/bin/python
 """Half-wheel app launcher: type to search, scroll or Up/Down to spin, Enter to launch."""
+from functools import lru_cache
 import json
 import math
 import os
@@ -11,6 +12,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # search_match lives next to this file
 from search_match import fold, match_rank  # noqa: E402,F401
+from gtk_render import icon_surface, prefer_cairo, restore_renderer
 
 TITLE = 'WheelLauncher'
 HISTORY = Path(os.environ.get('XDG_CACHE_HOME', Path.home() / '.cache')) / 'wheel-launcher.json'
@@ -18,6 +20,8 @@ HISTORY = Path(os.environ.get('XDG_CACHE_HOME', Path.home() / '.cache')) / 'whee
 STEP = math.radians(30)          # three steps each way make a true half circle
 RADIUS = 180
 ICON_RADII = (34, 25, 21, 17)    # selected, then outward
+PRELOAD = 16
+ICON_LIMIT = 48
 
 
 def filter_apps(names, query, counts):
@@ -36,6 +40,22 @@ def slot(index, pos, count, wrap):
     return (d + count / 2) % count - count / 2 if wrap else d
 
 
+def nearby(shown, pos, wrap):
+    """Warm the centre first, then alternate sides (including across the seam)."""
+    centre = round(pos)
+    remaining = min(PRELOAD, len(shown))
+    for step in range(2 * remaining):
+        offset = (step + 1) // 2 if step % 2 else -step // 2
+        index = centre + offset
+        if wrap:
+            index %= len(shown)
+        if 0 <= index < len(shown):
+            yield shown[index]
+            remaining -= 1
+            if not remaining:
+                break
+
+
 def load_counts():
     try:
         return dict(json.loads(HISTORY.read_text()))
@@ -45,15 +65,14 @@ def load_counts():
 
 def main():
     # GPU rendering doubles the resident memory and a 768x360 drawing does not need it.
-    forced = {k: v for k, v in (('GSK_RENDERER', 'cairo'), ('GDK_DISABLE', 'gl,vulkan')) if k not in os.environ}
-    os.environ.update(forced)
+    forced = prefer_cairo()
     import cairo
     import gi
     gi.require_version('Gtk', '4.0')
     gi.require_version('Gdk', '4.0')
     gi.require_version('GdkPixbuf', '2.0')
     gi.require_version('PangoCairo', '1.0')
-    from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, Pango, PangoCairo
+    from gi.repository import Gdk, Gio, GLib, Gtk, Pango, PangoCairo
 
     css = b"""
     window, window.background { background: transparent; }
@@ -75,7 +94,7 @@ def main():
             self.set_decorated(False)
             self.k, self.tick_id = 0, None
             self.theme = Gtk.IconTheme.get_for_display(self.get_display())
-            self.icons = {}
+            self.preload_id = None
             self.target, self.pos, self.hits = 0, 0.0, []
             self.pointer, self.hover, self.glow = None, None, 0.0
             self.shown = []
@@ -111,6 +130,8 @@ def main():
             self.layout(backdrop, monitor.width, monitor.height)
 
             self.load_apps()
+            self.theme.connect('changed', self.reload_icons)
+            self.connect('notify::scale-factor', self.reload_icons)
             self.app_monitor = Gio.AppInfoMonitor.get()
             self.app_monitor.connect('changed', lambda *_: self.load_apps())
             self.entry.connect('changed', self.on_search)
@@ -140,7 +161,7 @@ def main():
             k = max(0.2, (height * 2 // 5 - search_h) / 400)  # floor: tiny sizes while mapping
             if k != self.k:
                 self.k = k
-                self.icons = {}
+                self.icon.cache_clear()
             top = max(0, (height - height * 2 // 5) // 2)
             self.screen_w, self.top = width, top
             self.entry.set_size_request(self.wheel_width(), -1)
@@ -169,9 +190,26 @@ def main():
             self.names = [a.get_display_name() for a in self.apps]
             self.counts = load_counts()
             self.shown = filter_apps(self.names, self.entry.get_text(), self.counts)
-            # Decode icons while idle so the first scroll does not stutter.
-            pending = list(self.apps)
-            GLib.idle_add(lambda: bool(pending) and (self.icon(pending.pop()), True)[1])
+            self.reload_icons()
+
+        def reload_icons(self, *_):
+            self.icon.cache_clear()
+            self.preload()
+
+        def preload(self):
+            if self.preload_id is not None:
+                GLib.source_remove(self.preload_id)
+            pending = nearby(self.shown, self.target, self.wraps())
+
+            def next_icon():
+                index = next(pending, None)
+                if index is None:
+                    self.preload_id = None
+                    return False
+                self.icon(self.apps[index])
+                return True
+
+            self.preload_id = GLib.idle_add(next_icon)
 
         def open(self):
             self.finish_close()  # reopening mid-slide starts over, which also refocuses
@@ -180,6 +218,7 @@ def main():
             self.entry.set_text('')
             self.shown = filter_apps(self.names, '', self.counts)
             self.target, self.pos, self.last_us = 0, -1.0, 0  # pos off-target: spin in
+            self.preload()
             self.was_active = False
             self.pointer, self.hover = None, None
             self.present()
@@ -218,6 +257,7 @@ def main():
         def move(self, target):
             if self.shown:
                 self.target = target if self.wraps() else max(0, min(len(self.shown) - 1, target))
+                self.preload()
                 self.animate()
 
         def on_scroll(self, controller, _dx, dy):
@@ -236,6 +276,7 @@ def main():
         def on_search(self, entry):
             self.shown = filter_apps(self.names, entry.get_text(), self.counts)
             self.target, self.pos = 0, -0.6
+            self.preload()
             self.area.queue_draw()
             self.animate()
 
@@ -335,29 +376,16 @@ def main():
                 return GLib.SOURCE_REMOVE
             return GLib.SOURCE_CONTINUE
 
+        @lru_cache(maxsize=ICON_LIMIT)
         def icon(self, app):
             """Icon pre-rendered to a cairo surface at the largest size it is drawn."""
-            key = app.get_id()
-            if key not in self.icons:
-                size = int(ICON_RADII[0] * self.k * 2)
-                surface = None
-                for gicon in (app.get_icon(), Gio.ThemedIcon.new('application-x-executable')):
-                    if gicon is None:
-                        continue
-                    found = self.theme.lookup_by_gicon(gicon, size, 1, Gtk.TextDirection.NONE, 0)
-                    path = found.get_file().get_path() if found and found.get_file() else None
-                    try:
-                        pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, size, size, True) if path else None
-                    except GLib.Error:
-                        pixbuf = None
-                    if pixbuf:
-                        surface = cairo.ImageSurface(cairo.FORMAT_ARGB32, pixbuf.get_width(), pixbuf.get_height())
-                        cr = cairo.Context(surface)
-                        Gdk.cairo_set_source_pixbuf(cr, pixbuf, 0, 0)
-                        cr.paint()
-                        break
-                self.icons[key] = surface
-            return self.icons[key]
+            size = math.ceil(ICON_RADII[0] * self.k * 1.25 * 1.16)  # include hover
+            for gicon in (app.get_icon(), Gio.ThemedIcon.new('application-x-executable')):
+                if gicon is not None:
+                    surface = icon_surface(self.theme, gicon, size, self.get_scale_factor())
+                    if surface:
+                        return surface
+            return None
 
         def text(self, cr, value, x, y, size, alpha, width):
             layout = PangoCairo.create_layout(cr)
@@ -450,8 +478,7 @@ def main():
             Gtk.Settings.get_default().set_property('gtk-icon-theme-name', 'Papirus')
             wheel = Wheel(app)
             wheel.realize()  # renderer is chosen now; launched apps must not inherit the override
-            for key in forced:
-                os.environ.pop(key, None)
+            restore_renderer(forced)
         if daemon:  # first activation of the daemon only preloads
             daemon = False
         else:
