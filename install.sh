@@ -56,7 +56,7 @@ install_packages() {
     bspwm sxhkd rofi alacritty dunst feh \
     xorg-xinput xorg-xsetroot xorg-xprop xorg-xrandr xdotool \
     libnotify polkit-gnome brightnessctl util-linux coreutils psmisc \
-    python python-gobject python-cairo gtk4 libx11 libxext \
+    python python-gobject python-cairo gtk4 libx11 libxext libxcb \
     pipewire pipewire-audio pipewire-pulse pipewire-alsa wireplumber \
     libpulse pavucontrol playerctl ffmpeg \
     fontconfig noto-fonts adwaita-fonts ttf-jetbrains-mono-nerd \
