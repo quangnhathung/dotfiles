@@ -16,23 +16,43 @@ gi.require_version('PangoCairo', '1.0')
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = ROOT / 'local/scripts'
 sys.path[:0] = [str(SCRIPTS / name) for name in ('shared', 'desktop')]
-from window_expose import ALL, VOID, Card, clients, grid, matches
+from window_expose import ALL, VOID, Card, card_at, carousel, clients, matches, navigation
 from window_previews import Thumbnails, scaled_image
 
 
 class ExposeTests(unittest.TestCase):
-    def test_grid_never_overlaps_or_overflows(self):
-        for w, h in ((704, 344), (1200, 512), (1690, 820), (880, 1560)):
-            for n in (0, 1, 2, 5, 9, 10, 11, 14, 15, 16, 30, 50):
-                cols, rects = grid(w, h, n)
-                self.assertEqual(len(rects), n)
-                self.assertGreaterEqual(cols, 1)
-                for i, (x, y, a, b) in enumerate(rects):
-                    self.assertTrue(a > 0 and b > 0)
-                    self.assertGreaterEqual(min(x, y), -1e-6)
-                    self.assertLessEqual(max(x+a-w, y+b-h), 1e-6)
-                    for xx, yy, aa, bb in rects[:i]:
-                        self.assertTrue(x >= xx+aa or y >= yy+bb or x+a <= xx or y+b <= yy)
+    def test_carousel_centers_selection_and_keeps_all_visible_cards_clickable(self):
+        for w, h in ((800, 480), (1344, 756), (1920, 1080), (880, 1560), (3440, 1440)):
+            for n in (0, 1, 2, 3, 4, 5, 6, 10, 50):
+                ids = list(range(n))
+                for selected in ids or [None]:
+                    boxes = carousel(w, h, ids, selected)
+                    self.assertEqual(len(boxes), min(5, n))
+                    self.assertEqual(card_at(boxes, w/2, h/2), selected)
+                    for wid, (x, y, cw, ch, tilt) in boxes.items():
+                        self.assertTrue(0 <= x < x+cw <= w and 0 <= y < y+ch <= h)
+                        self.assertEqual(tilt == 0, wid == selected)
+                        edge = x+10 if tilt <= 0 else x+cw-10
+                        self.assertEqual(card_at(boxes, edge, y+ch/2), wid)
+
+    def test_card_hit_respects_stacking_and_slanted_edges(self):
+        boxes = carousel(1344, 756, [1, 2, 3, 4], 3)
+        self.assertEqual(card_at(boxes, 440, 380), 3)
+        self.assertEqual(card_at(boxes, 225, 380), 2)
+        self.assertIsNone(card_at(boxes, 950, 253))
+        self.assertEqual(card_at(boxes, 1260, 253), 4)
+
+    def test_navigation_stays_centered_and_in_bounds(self):
+        for width in (640, 1344, 1920):
+            names = {ALL: 'All Windows', **{i: 'Workspace '+str(i) for i in range(12)}, VOID: 'Void'}
+            tabs = navigation(width, 768, names)
+            end = tabs[ALL][0]
+            for x, y, w, h in tabs.values():
+                self.assertAlmostEqual(x, end)
+                self.assertGreater(min(y, w, h), 0)
+                end = x+w
+            self.assertAlmostEqual(width-end, tabs[ALL][0])
+            self.assertGreater(tabs[ALL][0], 0)
 
     def test_clients_use_ids_even_with_duplicate_names(self):
         def desk(i, root):

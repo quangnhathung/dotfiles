@@ -10,20 +10,19 @@ from gtk_render import icon_surface, prefer_cairo, restore_renderer
 from search_match import fold
 
 ALL, VOID = 'all', 'void'
-BASE = (0.106, 0.106, 0.17)
-TEXT = (0.90, 0.92, 1.0)
-SUB = (0.69, 0.73, 0.86)
-LAVENDER = (0.706, 0.745, 0.996)
-MAUVE = (0.796, 0.651, 0.969)
-TEAL = (0.58, 0.886, 0.835)
+BASE = (.10, .10, .125)
+TEXT = (.97, .97, .99)
+SUB = (.80, .81, .85)
+TEAL = (.58, .95, .85)
+BLACK = (0, 0, 0)
 CSS = b"""
 entry.expose-search {
-    border-radius: 24px; background: rgba(25, 25, 39, .93);
-    border: 1px solid rgba(180,190,254,.45); outline: none;
-    color: #eff1ff; caret-color: #b4befe; font-size: 16px; padding: 0 20px;
+    border-radius: 24px; background: rgba(26, 26, 31, .86);
+    border: 1px solid rgba(240,240,245,.45); outline: none;
+    color: #eff1ff; caret-color: #eaeaf0; font-size: 16px; padding: 0 20px;
     box-shadow: 0 6px 16px rgba(0,0,0,.20);
 }
-entry.expose-search image { color: #b4befe; margin-right: 12px; }
+entry.expose-search image { color: #eaeaf0; margin-right: 12px; }
 entry.expose-search placeholder { color: #bac2de; opacity: 1; }
 """
 
@@ -61,26 +60,63 @@ def matches(card, names, query):
     return all(token in words for token in fold(query).split())
 
 
-def grid(w, h, count):
-    """Fit the biggest equal 16:10 cells and centre the last row."""
-    if not count:
-        return 1, []
-    gap = min(30, w * .018, h * .06)
-    def width(cols):
-        rows = math.ceil(count / cols)
-        return min((w + gap) / cols - gap, ((h + gap) / rows - gap) * 1.6, w * .62)
-    cols = max(range(1, count + 1), key=width)
-    cw = width(cols)
-    ch = cw / 1.6
-    rows = math.ceil(count / cols)
-    top = (h - rows * (ch + gap) + gap) / 2
-    boxes = []
-    for index in range(count):
-        row, col = divmod(index, cols)
-        n = min(cols, count - row * cols)
-        left = (w - n * (cw + gap) + gap) / 2
-        boxes.append((left + col * (cw + gap), top + row * (ch + gap), cw, ch))
-    return cols, boxes
+def carousel(w, h, results, selected):
+    """Back to front. The fifth coordinate sets the perspective of each side."""
+    if not results:
+        return {}
+    index = results.index(selected)
+    count = min(len(results), 5)
+    offsets = range(-(count // 2), (count + 1) // 2)
+    width = min(w * (.55 if count == 1 else .375), h * .93)
+    height = min(width * .565, h * .52)
+    center = h * .482
+    gap = (w - width) / 2 - w * .044
+    boxes = {}
+    for offset in sorted(offsets, key=abs, reverse=True):
+        wid = results[(index + offset) % len(results)]
+        if not offset:
+            boxes[wid] = ((w-width)/2, center-height/2, width, height, 0)
+            continue
+        pair = offset == -1 and count >= 4 or offset == 1 and count == 5
+        edge = w * .044 + (gap * .42 if pair else 0)
+        span = gap * (.84 if pair else 1.02)
+        depth = abs(offset)
+        ch = height * (.92 if depth == 1 else .85)
+        x = edge if offset < 0 else w - edge - span
+        boxes[wid] = (x, h*.5 - ch/2, span, ch, math.copysign(.095, offset))
+    return boxes
+
+
+def ui_scale(w):
+    return min(1.35, max(.92, w / 1344))
+
+
+def navigation(w, h, names):
+    unit = ui_scale(w)
+    widths = [max(52, 31 + min(12, len(name)) * 7) for name in names.values()]
+    widths[0], widths[-1] = 69, 66
+    factor = min(unit, w * .97 / (sum(widths) + 12))
+    left = (w - sum(widths) * factor) / 2
+    tabs = {}
+    for key, width in zip(names, widths):
+        tabs[key] = (left, min(26, h * .029), width * factor, 26 * unit)
+        left += width * factor
+    return tabs
+
+
+def inset_at(rect, x):
+    left, _, width, height, tilt = rect
+    t = (x - left) / width
+    return height * abs(tilt) * (t if tilt < 0 else 1 - t)
+
+
+def card_at(boxes, x, y):
+    for wid in reversed(boxes):
+        rect = boxes[wid]
+        if contains(rect[:4], x, y):
+            inset = inset_at(rect, x)
+            if rect[1] + inset <= y < rect[1] + rect[3] - inset:
+                return wid
 
 
 def contains(rect, x, y):
@@ -92,25 +128,22 @@ def blend(start, end, k):
     return tuple(a + (b - a) * k for a, b in zip(start, end))
 
 
-def rounded(cr, rect, r, color=None, alpha=1, line=0):
+def rounded(cr, rect, r, color, alpha=1, line=0):
     x, y, w, h = rect
     r = min(r, h / 2, w / 2)
     cr.new_sub_path()
     for i, (cx, cy) in enumerate(((x+w-r, y+r), (x+w-r, y+h-r), (x+r, y+h-r), (x+r, y+r))):
         cr.arc(cx, cy, r, (i-1) * math.pi / 2, i * math.pi / 2)
     cr.close_path()
-    if color is None:
-        cr.clip()
+    cr.set_source_rgba(*color, alpha)
+    if line:
+        cr.set_line_width(line)
+        cr.stroke()
     else:
-        cr.set_source_rgba(*color, alpha)
-        if line:
-            cr.set_line_width(line)
-            cr.stroke()
-        else:
-            cr.fill()
+        cr.fill()
 
 
-def text(cr, value, x, y, size, color, width, center=False, bold=False):
+def layout_for(cr, value, size, width, center=False, bold=False):
     layout = PangoCairo.create_layout(cr)
     font = Pango.FontDescription('Adwaita Sans Semi-Bold' if bold else 'Adwaita Sans')
     font.set_absolute_size(max(1, round(size)) * Pango.SCALE)
@@ -120,9 +153,57 @@ def text(cr, value, x, y, size, color, width, center=False, bold=False):
     layout.set_width(max(1, round(width * Pango.SCALE)))
     if center:
         layout.set_alignment(Pango.Alignment.CENTER)
+    return layout
+
+
+def text(cr, value, x, y, size, color, width, center=False, bold=False):
+    layout = layout_for(cr, value, size, width, center, bold)
     cr.move_to(round(x), round(y - layout.get_pixel_size()[1] / 2))
     cr.set_source_rgb(*color)
     PangoCairo.show_layout(cr, layout)
+
+
+def outline(cr, rect, radius):
+    x, y, w, h, tilt = rect
+    left, right = inset_at(rect, x), inset_at(rect, x+w)
+    r = min(radius, w/3, h/3)
+    cr.new_sub_path()
+    cr.move_to(x+r, y+left)
+    cr.line_to(x+w-r, y+right)
+    cr.curve_to(x+w, y+right, x+w, y+right, x+w, y+right+r)
+    cr.line_to(x+w, y+h-right-r)
+    cr.curve_to(x+w, y+h-right, x+w, y+h-right, x+w-r, y+h-right)
+    cr.line_to(x+r, y+h-left)
+    cr.curve_to(x, y+h-left, x, y+h-left, x, y+h-left-r)
+    cr.line_to(x, y+left+r)
+    cr.curve_to(x, y+left, x, y+left, x+r, y+left)
+    cr.close_path()
+
+
+def projection(cr, image, rect):
+    """Cairo matrices are affine. Scale narrow strips inside one smooth clip."""
+    x, y, w, h, tilt = rect
+    if not tilt:
+        paint(cr, image, rect[:4])
+        return
+    iw, ih = image.get_width(), image.get_height()
+    # Side cards recede horizontally. Keep portrait windows fully visible.
+    span = min(w, h * iw/ih)
+    left = x + (w-span)/2
+    strips = math.ceil(span / 2)
+    cr.save()
+    cr.set_antialias(cairo.ANTIALIAS_NONE)
+    cr.set_source_surface(image)
+    pattern = cr.get_source()
+    pattern.set_extend(cairo.EXTEND_PAD)
+    for i in range(strips):
+        a, b = left + i*span/strips, left + (i+1)*span/strips
+        inset = inset_at(rect, (a+b)/2)
+        sx, sy = iw/span, ih/(h-2*inset)
+        pattern.set_matrix(cairo.Matrix(sx, 0, 0, sy, -left*sx, -(y+inset)*sy))
+        cr.rectangle(a, y, b-a, h)
+        cr.fill()
+    cr.restore()
 
 
 def paint(cr, surface, box, cover=False):
@@ -151,7 +232,7 @@ def backdrop(previews, w, h):
     image = None
     if custom:
         try:
-            pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(os.path.expanduser(custom), 160, 100, True)
+            pix = GdkPixbuf.Pixbuf.new_from_file_at_scale(os.path.expanduser(custom), 256, 160, True)
             image = cairo.ImageSurface(cairo.FORMAT_RGB24, pix.get_width(), pix.get_height())
             source = cairo.Context(image)
             Gdk.cairo_set_source_pixbuf(source, pix, 0, 0)
@@ -161,7 +242,11 @@ def backdrop(previews, w, h):
     image = image or previews.wallpaper()
     if image:
         paint(cr, image, (0, 0, w, h), cover=True)
-    cr.set_source_rgba(.025, .025, .07, .45)
+    shade = cairo.LinearGradient(0, 0, 0, h)
+    shade.add_color_stop_rgba(0, .02, .02, .04, .37)
+    shade.add_color_stop_rgba(.55, .02, .02, .04, .45)
+    shade.add_color_stop_rgba(1, .01, .01, .03, .68)
+    cr.set_source(shade)
     cr.paint()
     return bg
 
@@ -172,7 +257,7 @@ class Overview:
         self.previews = bubble.previews
         self.view, self.selected, self.nav = ALL, None, None
         self.items, self.icons, self.boxes, self.starts = {}, {}, {}, {}
-        self.page = self.scroll = 0
+        self.scroll = 0
         self.hover = self.pressed = self.drag = self.target = None
         self.timer = self.tick_id = None
         self.refocus = False
@@ -189,6 +274,8 @@ class Overview:
         self.entry.set_icon_from_icon_name(Gtk.EntryIconPosition.PRIMARY, 'system-search-symbolic')
         self.entry.set_halign(Gtk.Align.CENTER)
         self.entry.set_valign(Gtk.Align.END)
+        self.entry.set_opacity(0)
+        self.entry.set_can_target(False)
         self.entry.add_css_class('expose-search')
         self.entry.connect('changed', self.search)
         self.css = Gtk.CssProvider()
@@ -208,7 +295,8 @@ class Overview:
         self.area.add_controller(motion)
         scroll = Gtk.EventControllerScroll.new(Gtk.EventControllerScrollFlags.VERTICAL)
         scroll.connect('scroll', self.wheel)
-        self.area.add_controller(scroll)
+        scroll.set_propagation_phase(Gtk.PropagationPhase.CAPTURE)
+        self.win.add_controller(scroll)
         gesture = Gtk.GestureDrag(button=1)
         gesture.connect('drag-begin', self.press)
         gesture.connect('drag-update', self.move)
@@ -226,14 +314,13 @@ class Overview:
         self.scale = self.win.get_scale_factor()
         self.monitor_id = monitor['id']
         self.w, self.h = rect['width'] // self.scale, rect['height'] // self.scale
-        self.margin = min(self.w * .06, 104)
-        self.top = min(160, self.h * .19)
-        self.bottom = min(106, self.h * .15)
-        self.capacity = min(5, max(2, self.w // 260)) * min(3, max(1, int((self.h-self.top-self.bottom) / 150)))
+        self.unit = ui_scale(self.w)
+        self.margin = self.w * .055
+        self.bottom = min(106, self.h * .10)
         self.entry.set_width_chars(1)
         self.entry.set_max_width_chars(1)
         self.entry.set_size_request(min(416, int(self.w * .65)), min(46, int(self.bottom * .56)))
-        self.entry.set_margin_bottom(int(self.bottom * .24))
+        self.entry.set_margin_bottom(int(self.bottom * .34))
         self.bg = backdrop(self.previews, self.w, self.h)
         self.win.set_default_size(self.w, self.h)
         forced = prefer_cairo()
@@ -315,7 +402,7 @@ class Overview:
             self.previews.focus(self.xid)
         return False
 
-    def reflow(self):
+    def reflow(self, scrolling=False):
         names = self.names
         self.groups = {group: [] for group in names}
         for wid, card in self.items.items():
@@ -323,23 +410,23 @@ class Overview:
         self.groups[ALL] = sorted(self.items, key=lambda w: self.items[w].group == VOID)
         query = self.entry.get_text()
         self.results = [wid for wid in self.groups[self.view] if matches(self.items[wid], names, query)]
-        self.pages = max(1, math.ceil(len(self.results) / self.capacity))
-        self.page = min(self.page, self.pages - 1)
-        start = self.page * self.capacity
-        self.shown = self.results[start:start + self.capacity]
-        if self.selected not in self.shown:
-            self.selected = self.shown[0] if self.shown else None
-        gap = min(12, self.w * .007)
-        tw = min(136, (self.w - self.margin * 1.4 + gap) / len(names) - gap)
-        th = min(self.top * .65, tw * .55 + 34)
-        left = (self.w - len(names) * (tw + gap) + gap) / 2
-        self.tabs = {key: (left + i*(tw+gap), (self.top-th)/2, tw, th) for i, key in enumerate(names)}
-        self.cols, cells = grid(self.w - self.margin * 2, self.h - self.top - self.bottom, len(self.shown))
-        boxes = {wid: (x + self.margin, y + self.top, w, h) for wid, (x,y,w,h) in zip(self.shown, cells)}
+        if self.selected not in self.results:
+            self.selected = self.results[0] if self.results else None
+        self.tabs = navigation(self.w, self.h, names)
+        boxes = carousel(self.w, self.h, self.results, self.selected)
         if not self.duration or boxes != self.boxes:
-            self.starts = {wid: self.boxes.get(wid, self.origin(wid)) for wid in boxes}
+            current = self.positions()
+            self.starts = {}
+            for wid, rect in boxes.items():
+                if wid in current:
+                    self.starts[wid] = current[wid]
+                elif scrolling:
+                    _, y, w, h, tilt = rect
+                    self.starts[wid] = (-w if tilt < 0 else self.w, y, w, h, tilt)
+                else:
+                    self.starts[wid] = self.origin(wid)
             self.boxes = boxes
-            self.animate(300 if not self.duration else 250)
+            self.animate(300 if not self.duration else 220)
         self.area.queue_draw()
 
     def origin(self, wid):
@@ -347,8 +434,8 @@ class Overview:
         if card.visible and card.group != VOID:
             x, y, w, h = card.rect
             if self.mx <= x < self.mx + self.w*self.scale and self.my <= y < self.my + self.h*self.scale:
-                return ((x-self.mx)/self.scale, (y-self.my)/self.scale, w/self.scale, h/self.scale)
-        return self.tabs[card.group]
+                return ((x-self.mx)/self.scale, (y-self.my)/self.scale, w/self.scale, h/self.scale, 0)
+        return (*self.tabs[card.group], 0)
 
     def animate(self, duration):
         self.duration = duration * 1000
@@ -379,7 +466,7 @@ class Overview:
         self.closing = True
         self.action = action
         self.cancel_drag()
-        self.starts = self.boxes
+        self.starts = self.positions()
         self.boxes = {wid: self.origin(wid) for wid in self.starts}
         self.animate(220)
 
@@ -409,7 +496,9 @@ class Overview:
     def search(self, *_):
         if self.closing or self.dead:
             return
-        self.page = 0
+        searching = bool(self.entry.get_text())
+        self.entry.set_opacity(float(searching))
+        self.entry.set_can_target(searching)
         self.nav = None
         self.reflow()
 
@@ -420,7 +509,7 @@ class Overview:
             if key == self.view and key not in (ALL, VOID):
                 self.close(lambda: self.bubble.activate_desktop(key))
                 return
-            self.view, self.page, self.nav = key, 0, key if key not in (VOID, ALL) else None
+            self.view, self.nav = key, key if key not in (VOID, ALL) else None
             self.message = ''
             self.reflow()
 
@@ -446,17 +535,13 @@ class Overview:
         elif key in (Gdk.KEY_Left, Gdk.KEY_Right, Gdk.KEY_Up, Gdk.KEY_Down):
             if self.nav:
                 self.nav = None
-            elif self.selected:
-                shift = {Gdk.KEY_Left: -1, Gdk.KEY_Right: 1, Gdk.KEY_Up: -self.cols, Gdk.KEY_Down: self.cols}
-                index = self.results.index(self.selected) + shift[key]
-                if index < 0 and key == Gdk.KEY_Up:
-                    self.nav = self.view
-                else:
-                    index %= len(self.results)
-                    self.selected, self.page = self.results[index], index // self.capacity
-                    self.reflow()
+            elif key == Gdk.KEY_Up:
+                self.nav = self.view
+            else:
+                self.turn(-1 if key == Gdk.KEY_Left else 1)
         elif key in (Gdk.KEY_Page_Up, Gdk.KEY_Page_Down):
-            self.turn(-1 if key == Gdk.KEY_Page_Up else 1)
+            jump = 5 if len(self.results) > 5 else 1
+            self.turn(-jump if key == Gdk.KEY_Page_Up else jump)
         else:
             return False
         self.hover = None
@@ -464,23 +549,30 @@ class Overview:
         return True
 
     def turn(self, step):
-        self.page = (self.page + step) % self.pages
-        self.nav = self.hover = None
-        self.reflow()
+        if self.results:
+            index = self.results.index(self.selected)
+            self.selected = self.results[(index + step) % len(self.results)]
+            self.nav = self.hover = None
+            self.reflow(scrolling=abs(step) == 1)
 
     def wheel(self, controller, _dx, dy):
-        if not self.pressed and not self.closing and self.pages > 1:
+        if not self.pressed and not self.closing and len(self.results) > 1:
             self.scroll += dy / 45 if controller.get_unit() == Gdk.ScrollUnit.SURFACE else dy
             if abs(self.scroll) >= 1:
                 self.turn(1 if self.scroll > 0 else -1)
                 self.scroll = 0
         return True
 
+    def positions(self):
+        if self.progress == 1:
+            return self.boxes
+        return {wid: blend(self.starts[wid], rect, self.progress) for wid, rect in self.boxes.items()}
+
     def hit(self, x, y):
-        for mapping in (self.tabs, self.boxes):
-            for key, rect in mapping.items():
-                if contains(rect, x, y):
-                    return key
+        for key, rect in self.tabs.items():
+            if contains(rect, x, y):
+                return key
+        return card_at(self.positions(), x, y)
 
     def motion(self, _controller, x, y):
         if self.pressed or self.closing:
@@ -490,7 +582,7 @@ class Overview:
             self.hover = key
             self.area.set_cursor_from_name('pointer' if key else 'default')
             if key in self.boxes:
-                self.selected, self.nav = key, None
+                self.nav = None
             self.area.queue_draw()
 
     def press(self, _gesture, x, y):
@@ -542,130 +634,153 @@ class Overview:
             self.icons[key] = icon_surface(theme, icon, 64, self.scale)
         return self.icons[key]
 
-    def tab(self, cr, key, rect):
-        x, y, w, h = rect
-        color = MAUVE if key == VOID else LAVENDER
-        if key == self.target:
-            color = TEAL
-        highlighted = key in (self.view, self.nav, self.target)
-        rounded(cr, rect, 15, BASE, .9)
-        rounded(cr, rect, 15, color, .21 if highlighted else .1 if key == self.hover else 0)
-        rounded(cr, rect, 15, color, 1 if highlighted else .32 if key == self.hover else .17, 2 if highlighted else 1)
-        group = self.groups[key]
-        special = key in (VOID, ALL)
-        if special:
-            cx, cy = x+w/2, y+(h-24)/2
-            r = min(w*.19, h*.16)
-            if key == VOID:
-                for size, offset, alpha in ((1, 0, 1), (.6, .22, .75), (.23, .34, .5)):
-                    cr.arc(cx+offset*r, cy-offset*r, size*r, 0, math.tau)
-                    cr.set_source_rgba(*color, alpha)
-                    cr.set_line_width(2)
-                    cr.stroke()
-            else:
-                for i in range(4):
-                    rounded(cr, (cx-r+i%2*(r+2), cy-r+i//2*(r+2), r-2, r-2), 3, color, .95-i*.1)
-        else:
-            preview = x+7, y+7, w-14, h-34
-            rounded(cr, preview, 9, (0,0,0), .24)
-            cr.save()
-            rounded(cr, preview, 9)
-            for i, wid in enumerate(group[:4]):
-                cols, rows = min(2, len(group)), min(2, math.ceil(len(group)/2))
-                sw, sh = preview[2] / cols, preview[3] / rows
-                tile = preview[0] + i%cols*sw, preview[1] + i//cols*sh, sw-1, sh-1
-                image = self.previews.images.get(wid)
-                if image:
-                    paint(cr, image, tile, cover=True)
-                elif icon := self.icon(self.items[wid]):
-                    paint(cr, icon, tile)
-            cr.restore()
+    def draw_navigation(self, cr):
+        x, y, _, h = self.tabs[ALL]
+        rounded(cr, (x-6, y-4, self.w-2*x+12, h+8), 10, BASE, .78)
+        for key, rect in self.tabs.items():
+            x, y, w, h = rect
+            if key == self.target or key == self.nav:
+                rounded(cr, rect, 7, TEAL if self.target else TEXT, .88, 1.5)
+            if key in (self.view, self.target, self.hover):
+                rounded(cr, rect, 7, TEAL if key == self.target else TEXT,
+                        .18 if key in (self.view, self.target) else .09)
+            label = self.names[key]
+            if key == ALL:
+                label = '⌘  All'
+            elif key == VOID and not self.bubble.enabled:
+                label = 'Void off'
+            count = str(len(self.groups[key]))
+            size = min(13*self.unit, max(9, w*.23))
+            count_w = layout_for(cr, count, size, w).get_pixel_size()[0]
+            name_w = layout_for(cr, label, size, w-count_w-10).get_pixel_size()[0]
+            start = x+(w-name_w-count_w-6)/2
+            text(cr, label, start, y+h/2, size, TEXT, name_w+1)
+            text(cr, count, start+name_w+6, y+h/2, size, SUB, count_w+1)
             if key in self.active:
-                rounded(cr, (x+w/2-13, y+h-3, 26, 3), 2, LAVENDER)
-        label = self.names[key] if key != VOID or self.bubble.enabled else 'Void · Off'
-        count = len(group)
-        if key == ALL and w < 112:
-            label = 'All'
-        text(cr, f'{label}   {count}', x+3, y+h-15, min(14, w*.17), color if highlighted or special else TEXT,
-             w-6, True, True)
+                rounded(cr, (start+name_w/2-7, y+h-3, 14, 2), 1, TEXT)
+        key = None if self.drag else self.hover or self.nav
+        if key in self.tabs and key not in (ALL, VOID) and self.groups[key]:
+            x, y, w, h = self.tabs[key]
+            pw = min(self.h*.20, 160*self.unit)
+            px = max(6, min(self.w-pw-6, x+(w-pw)/2))
+            py = y+h+13
+            rounded(cr, (px-4, py-4, pw+8, pw*.56+8), 10, BASE, .94)
+            group = self.groups[key]
+            cols, rows = min(2, len(group)), min(2, math.ceil(len(group)/2))
+            for i, wid in enumerate(group[:4]):
+                sw, sh = pw/cols, pw*.56/rows
+                tile = px + i%cols*sw, py + i//cols*sh, sw-1, sh-1
+                image = self.previews.images.get(wid) or self.icon(self.items[wid])
+                if image:
+                    paint(cr, image, tile)
 
     def card(self, cr, wid, rect, ghost=False):
         item = self.items[wid]
-        x, y, w, h = rect
-        selected = (wid == self.selected and not self.nav and not self.drag) or ghost
-        color = MAUVE if item.group == VOID else LAVENDER
-        if self.hover == wid and not self.drag:
-            grow = min(.02*w, self.w*.007)
+        x, y, w, h, tilt = rect
+        selected = wid == self.selected or ghost
+        hover = wid == self.hover and not self.drag
+        if hover:
+            grow = .012*w
             x, y, w, h = x-grow, y-grow*h/w, w+2*grow, h+2*grow*h/w
-        size = min(1, w/264, h/144)
-        if size <= 0:
-            return
-        bar = 48 * size
-        for step in (3, 6, 10, 15):
-            spread = step * size
-            rounded(cr, (x-spread, y-spread*.45, w+2*spread, h+2*spread),
-                    16+spread, (0,0,.06), .095 if selected else .06)
-        rounded(cr, (x,y,w,h), 16, BASE)
+            rect = x, y, w, h, tilt
+        radius = min(16, .04*h)
+        for spread in range(2, 21, 2):
+            outline(cr, (x-spread, y-spread*.55, w+2*spread, h+2*spread, tilt), radius+spread)
+            cr.set_source_rgba(*BLACK, (22-spread) * (.004 if selected else .002))
+            cr.fill()
+        outline(cr, rect, radius)
         cr.save()
-        rounded(cr, (x,y,w,h), 16)
-        icon = self.icon(item)
+        cr.clip()
+        cr.set_source_rgb(*BASE)
+        cr.paint()
         image = self.previews.images.get(wid)
-        body = x, y, w, h-bar
         if image:
-            paint(cr, image, body)
+            projection(cr, image, rect)
         else:
             gradient = cairo.LinearGradient(x, y, x+w, y+h)
-            gradient.add_color_stop_rgba(0, *color, .19)
-            gradient.add_color_stop_rgba(1, *color, .03)
+            gradient.add_color_stop_rgb(0, .22, .23, .29)
+            gradient.add_color_stop_rgb(1, .09, .09, .12)
             cr.set_source(gradient)
             cr.paint()
-            if icon:
-                paint(cr, icon, (x+w/2-32*size, y+(h-bar)/2-46*size, 64*size, 64*size))
-            text(cr, item.app, x+8, y+(h-bar)/2+38*size, 16*size, TEXT, w-16, True, True)
-        cy = y+h-bar/2
-        rounded(cr, (x,y+h-bar,w,bar), 0, (.14,.14,.21))
-        if icon:
-            paint(cr, icon, (x+12*size, cy-14*size, 28*size, 28*size))
-        label = 'Void • Open' if wid == self.bubble.opened else self.names[item.group]
-        badge = min(w*.34, max(32, 20+8*len(label))*size)
-        bx = x+w-badge-12*size
-        rounded(cr, (bx,cy-12*size,badge,24*size), 9, color, .17)
-        text(cr, label, bx+3, cy, 13*size, color, badge-6, True, True)
-        text(cr, item.title, x+50*size, cy, 15*size, TEXT, bx-x-60*size, bold=True)
-        if self.drag and wid == self.pressed and not ghost:
-            cr.set_source_rgba(*BASE, .68)
+            size = min(64*self.unit, w*.33, h*.48)
+            if icon := self.icon(item):
+                paint(cr, icon, (x+(w-size)/2, y+(h-size)/2, size, size))
+        dimmed = self.drag and wid == self.pressed and not ghost
+        if not selected or dimmed:
+            cr.set_source_rgba(*BLACK, .58 if dimmed else .04 if hover else .22)
             cr.paint()
         cr.restore()
-        rounded(cr, (x,y,w,h), 16, color, 1 if selected else .24, 2.5 if selected else 1)
+        pad = 4*self.unit if selected else 0
+        outline(cr, (x-pad, y-pad, w+2*pad, h+2*pad, tilt), radius+pad)
+        cr.set_source_rgba(*TEXT, .82 if selected or hover else .20)
+        cr.set_line_width(2 if selected else 1)
+        cr.stroke()
+
+    def caption(self, cr, wid, rect, front):
+        item = self.items[wid]
+        x, y, w, h, tilt = rect
+        left, right = x, x+w
+        for other in front:
+            if tilt < 0:
+                right = min(right, other[0])
+            elif tilt > 0:
+                left = max(left, other[0]+other[2])
+        size = 12*self.unit
+        icon = self.icon(item)
+        space = size*1.9 if icon else 0
+        label = 'Void · Open' if wid == self.bubble.opened else self.names[item.group]
+        available = right-left-space-12
+        if available < size*4:
+            return
+        suffix = layout_for(cr, '  ·  ' + label, size, available*.55)
+        sw = suffix.get_pixel_size()[0]
+        title = layout_for(cr, item.title, size, available-sw)
+        tw = title.get_pixel_size()[0]
+        cy = y+h+min(46*self.unit, self.h*.055) * (.81 if tilt else 1)
+        start = (left+right-space-sw-tw)/2
+        if icon:
+            paint(cr, icon, (start, cy-size*.65, size*1.3, size*1.3))
+        for layout, pos, color in ((title, start+space, TEXT), (suffix, start+space+tw, SUB)):
+            top = round(cy-layout.get_pixel_size()[1]/2)
+            cr.move_to(round(pos), top+1)
+            cr.set_source_rgba(*BLACK, .7)
+            PangoCairo.show_layout(cr, layout)
+            cr.move_to(round(pos), top)
+            cr.set_source_rgb(*color)
+            PangoCairo.show_layout(cr, layout)
 
     def draw(self, _area, cr, w, h):
         if self.dead:
             return
         cr.set_source_surface(self.bg)
         cr.paint()
-        for key, rect in self.tabs.items():
-            self.tab(cr, key, rect)
-        if not self.shown:
+        if not self.results:
             message = 'No matching windows' if self.entry.get_text() else (
                 'Void is empty' if self.view == VOID else 'No windows here')
             text(cr, message, 0, h/2, 26, TEXT, w, True, True)
-            hint = 'Drag a window to Void to keep it in Bubble' if self.view == VOID and self.bubble.enabled else 'Select another workspace or search again'
+            empty_void = self.view == VOID and self.bubble.enabled and not self.groups[VOID]
+            hint = 'Drag a window to Void to keep it in Bubble' if empty_void else 'Select another workspace or search again'
             text(cr, hint, 0, h/2+36, 16, SUB, w, True)
-        for wid, rect in self.boxes.items():
-            self.card(cr, wid, blend(self.starts[wid], rect, self.progress))
+        for wid, rect in self.positions().items():
+            self.card(cr, wid, rect)
+        if self.progress > .7 and not self.closing:
+            front = []
+            for wid in reversed(self.boxes):
+                rect = self.boxes[wid]
+                self.caption(cr, wid, rect, front)
+                front.append(rect)
         if self.drag:
             x, y = self.drag
             left = max(10, min(w - 242, x - 116))
-            top = min(h - 155, max(self.top, y+14))
-            self.card(cr, self.pressed, (left, top, 232, 145), ghost=True)
+            top = min(h - 155, max(85, y+14))
+            self.card(cr, self.pressed, (left, top, 232, 132, 0), ghost=True)
+        self.draw_navigation(cr)
         footer = h - self.bottom*.46
         info = self.message or f'{len(self.results)} window' + ('s' if len(self.results) != 1 else '')
-        if self.pages > 1:
-            info += f'    ·    {self.page+1} / {self.pages}  ↕'
-        if w < 900 and self.pages > 1:
-            info = f'{self.page+1} / {self.pages}  ↕'
-        text(cr, info, self.margin, footer, 15 if w >= 900 else 12, TEXT,
-             min(w*.21, (w-min(416,w*.65))/2 - self.margin - 6), bold=True)
-        if w >= 1050:
+        if len(self.results) > len(self.boxes):
+            info += f'    ·    {self.results.index(self.selected)+1} / {len(self.results)}  ↕'
+        room = (w-min(416, w*.65))/2 - self.margin - 6 if self.entry.get_text() else w*.35
+        text(cr, info, self.margin, footer, 12*self.unit, TEXT, room)
+        if w >= 900 or not self.entry.get_text():
             hint = 'Drag to move    ·    Esc to close'
-            text(cr, hint, w-self.margin-213, footer, 14, TEXT, 220)
+            text(cr, hint, w-self.margin-163*self.unit, footer, 12*self.unit, TEXT, 185*self.unit)

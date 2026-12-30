@@ -5,29 +5,35 @@ workspace. The overlay opens on the focused monitor. Login starts the
 existing Window Bubble service. After updating an older checkout, the
 next login picks up the new action and hotkey.
 
-[Watch the 26-second X11 demo](images/expose/demo.mp4)
+[Watch the 19-second X11 demo](images/expose/demo.mp4)
 
-![Six windows, with one stored in Void](images/expose/overview.jpg)
+![Four windows, with two stored in Void](images/expose/overview.jpg)
 
 ## Move and select windows
 
+The focused window opens in the center. Up to four angled previews flank
+it. Click or drag any visible card, including a side card. With more than
+five results, the bottom left shows the current position in the list.
+
 | Control | Result |
 | --- | --- |
-| Click a workspace | Filter the grid. The short line under a workspace marks the active desktop. |
+| Hover over a workspace | Preview up to four of its windows below the workspace bar. |
+| Click a workspace | Filter the carousel. The short line under a workspace marks the active desktop. |
 | Click the same workspace again | Switch to it and close the overview, even when it is empty. |
-| Click **All Windows** | Show every managed app, including windows held by Bubble. |
+| Click **All** | Show every managed app, including windows held by Bubble. |
 | Click a card | Focus it, switching workspaces if needed. A Void card opens beside Bubble and stays in Void. |
 | Drag a card onto a workspace | Move it there and stay in the current view. A teal border marks the drop target. |
 | Drag a card to **Void** | Keep it in Window Bubble, just like Super + drag on the desktop. |
 | Drag from **Void** to a workspace | Return the window there with its stored geometry, layer and mode. |
-| Type | Search the current view by title, app, workspace name or number, or `void` / `bubble`. Try `ghi chu void` for a kept window named “Ghi chú”. |
-| Arrows and Enter | Select and open a card. Use Tab or Shift + Tab to navigate the top row. |
-| Wheel or Page Up / Page Down | Change pages when the windows do not fit. |
+| Type | Reveal the search field and filter by title, app, workspace name or number, or `void` / `bubble`. Try `ghi chu void` for a kept window named “Ghi chú”. |
+| Wheel or Left / Right | Rotate the carousel one window at a time. Enter opens the center card. |
+| Tab or Shift + Tab | Navigate the workspace bar. Enter selects a workspace. Down returns to the carousel. |
+| Page Up / Page Down | Jump five windows when more than five match, otherwise move one window. |
 | Esc | Cancel a drag, clear the search, then close, one step per press. |
 
 | Filter a workspace | Drag to Void |
 | --- | --- |
-| ![Windows on workspace II](images/expose/workspace.jpg) | ![The Void drop target lights up](images/expose/drop.jpg) |
+| ![Window on workspace III](images/expose/workspace.jpg) | ![The Void drop target lights up](images/expose/drop.jpg) |
 | **View kept windows** | **Search by title and status** |
 | ![Void view](images/expose/void.jpg) | ![Searching for ghi chu void](images/expose/search.jpg) |
 
@@ -49,7 +55,7 @@ removes its image. After a restart, eviction or a missing compositor, a
 card can show just its icon and title until the window becomes visible
 again. No preview files are written by the service.
 
-The background uses the root wallpaper with a soft blur and 45% dimming.
+The background uses the root wallpaper with a soft blur and a gradient that dims the center by 45%.
 To choose another image, export `WINDOW_EXPOSE_WALLPAPER` with its path
 in the session environment before Bubble starts. An unreadable path falls
 back to the root wallpaper, then to a solid dark background.
@@ -70,7 +76,8 @@ sxhkd and xdotool. It creates a temporary home, display and session bus.
 /usr/bin/python -B tests/expose_x11.py
 ```
 
-The X11 test drives the hotkey and real pointer events, checks the node in
+The X11 test drives the hotkey, scrolls between two windows, clicks and
+drags the side card, checks the node in
 bspwm and the slot reported by Bubble, kills the test daemon while a
 client is hidden, and verifies recovery, search, open, release, the off
 switch and client removal. Additional interactive checks covered 1, 5,
@@ -96,7 +103,9 @@ Three issues found during testing were fixed and retested.
   desktop. Transfers now check the desktop reported for the window
   before dropping the saved slot.
 
-All 112 unit tests and the isolated X11 workflow passed. A 100-cycle
+### Earlier grid measurements
+
+These figures predate the carousel. A 100-cycle
 run with six windows at 1600 × 900 measured 48 ms median from command to
 a visible X window and 264.5 ms to close, including the exit animation.
 Opening time excludes completion of the 300 ms transition. The process

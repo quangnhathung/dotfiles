@@ -72,9 +72,9 @@ Main components:
 
 ### Window Exposé
 
-[Watch the 26-second demo](docs/images/expose/demo.mp4) · [Controls and test notes](docs/window-expose.md)
+[Watch the 19-second demo](docs/images/expose/demo.mp4) · [Controls and test notes](docs/window-expose.md)
 
-<img src="docs/images/expose/overview.jpg" width="100%" alt="Exposé showing workspace previews and six test windows including one in Void"/>
+<img src="docs/images/expose/overview.jpg" width="100%" alt="Exposé showing workspace previews and four test windows including two in Void"/>
 
 ### Window bubble
 
@@ -372,7 +372,8 @@ background process. Background startup errors go to
 
 ### Window Exposé (Super + O)
 
-Press **Super + O** or run `window-expose` to see all windows. Click a
+Press **Super + O** or run `window-expose` to see all windows. Scroll or use
+**Left** and **Right** to bring a card to the center. Click a
 workspace once to filter, then again to switch. Drag cards to any workspace
 or to **Void**, which shows the windows kept in [Window Bubble](#window-bubble-mouse).
 Click a Void card to open it beside the bubble. Drag it back to a workspace

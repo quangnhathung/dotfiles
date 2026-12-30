@@ -160,7 +160,7 @@ class Previews:
     def wallpaper(self):
         data = self.prop(self.root, self.background)
         if len(data) == 4:
-            return self.read(int.from_bytes(data, sys.byteorder), 160, 100, cairo.FILTER_GOOD)
+            return self.read(int.from_bytes(data, sys.byteorder), 256, 160, cairo.FILTER_GOOD)
 
     def capture(self, wid):
         image = self.read(self.pixmaps.get(wid, wid), 480, 300)

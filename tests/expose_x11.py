@@ -34,7 +34,7 @@ def fixture():
     gi.require_version('Gtk', '4.0')
     from gi.repository import Gtk, GLib
     Gtk.init()
-    window = Gtk.Window(title='Ghi chú', decorated=False)
+    window = Gtk.Window(title=sys.argv[2] if len(sys.argv) > 2 else 'Ghi chú', decorated=False)
     window.set_child(Gtk.Label(label='Window Exposé'))
     window.present()
     GLib.MainLoop().run()
@@ -63,9 +63,9 @@ def exercise(folder):
         wait(lambda: bool(visible()) != was_open)
         time.sleep(.35)
 
-    def drag(target):
-        x('mousemove', '640', '520', 'mousedown', '1', 'sleep', '.06',
-          'mousemove', str(target), '75', 'sleep', '.09', 'mouseup', '1')
+    def drag(target, source=640):
+        x('mousemove', str(source), '520', 'mousedown', '1', 'sleep', '.06',
+          'mousemove', str(target), '42', 'sleep', '.09', 'mouseup', '1')
         time.sleep(.45)
 
     def bubble():
@@ -94,11 +94,25 @@ def exercise(folder):
         wid = command('bspc', 'query', '-N', '-n', 'focused.window')
         daemon = start(BIN / 'window-bubble', '--daemon')
         wait(lambda: (folder / 'window-bubble.json').exists())
+        # The focused window starts in the middle, with the other on the left.
+        second = start(sys.executable, '-B', __file__, 'fixture', 'Editor')
+        wait(lambda: x('search', '--onlyvisible', '--name', '^Editor$'))
+        wait(lambda: command('bspc', 'query', '-N', '-n', 'focused.window') != wid)
         toggle()
-        drag(785)  # All, I, II, III, Void
+        x('click', '5')
+        time.sleep(.3)
+        x('key', 'Return')
+        wait(lambda: not visible() and command('bspc', 'query', '-N', '-n', 'focused.window') == wid)
+        toggle()
+        x('mousemove', '210', '520', 'click', '1')
+        wait(lambda: not visible() and command('bspc', 'query', '-N', '-n', 'focused.window') != wid)
+        toggle()
+        drag(690, source=210)  # All, I, II, III, Void
         assert desktop() == 'III' and visible()
         assert command('bspc', 'query', '-D', '-d', 'focused', '--names') == 'I'
-        drag(930)
+        stop(second)
+        time.sleep(.45)
+        drag(746)
         assert node()['hidden'] and bubble()['slots'][0]['id'] == int(wid, 16)
         toggle()
         daemon.kill()
@@ -117,10 +131,10 @@ def exercise(folder):
         assert visible() and not bubble()['slots'] and desktop() == 'II'
         assert not node()['sticky'] and not node()['hidden']
         assert node()['client']['state'] == 'tiled' and node()['client']['layer'] == 'normal'
-        drag(930)
+        drag(746)
         assert not bubble()['slots'] and not node()['hidden']
         command(BIN / 'window-bubble', '--on')
-        drag(930)
+        drag(746)
         assert node()['hidden']
         stop(client)
         wait(lambda: not bubble()['slots'])
@@ -155,7 +169,7 @@ def main():
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] == ['fixture']:
+    if sys.argv[1:2] == ['fixture']:
         fixture()
     elif sys.argv[1:2] == ['exercise']:
         exercise(Path(sys.argv[2]))
