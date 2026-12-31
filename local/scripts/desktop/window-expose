@@ -1,4 +1,8 @@
 #!/usr/bin/env bash
 # Keep the common hotkey path free of Python and GTK startup.
+if [[ "${1:-}" == "--close" ]]; then
+    gapplication action io.dotfiles.WindowBubble expose-close 2>/dev/null || true
+    exit 0
+fi
 gapplication action io.dotfiles.WindowBubble expose 2>/dev/null ||
     exec "$(dirname "$(readlink -f "$0")")/window-bubble" --expose

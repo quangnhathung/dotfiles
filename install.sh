@@ -69,7 +69,7 @@ install_packages() {
     run sudo pacman -S "${PKG_OPTS[@]}" fzf fd bat yazi pyenv yt-dlp calcurse ncdu
   fi
 
-  local aur=(picom-ftlabs-git rofi-greenclip google-chrome xwinwrap-git) helper p
+  local aur=(picom-ftlabs-git rofi-greenclip google-chrome xwinwrap-git libinput-gestures) helper p
   ((WITH_BASH)) && aur+=(tty-clock)
   if ! command -v yay >/dev/null && ! command -v paru >/dev/null; then
     bootstrap_yay || warn "Could not build yay."
@@ -162,6 +162,7 @@ setup_system() {
   log "Configuring system files and services"
   local touchpad=/etc/X11/xorg.conf.d/30-touchpad.conf ini=/etc/ly/config.ini
   [[ -e $touchpad ]] || run sudo install -Dm644 "$REPO/system/30-touchpad.conf" "$touchpad"
+  id -nG "$USER" | grep -qw input || run sudo gpasswd -a "$USER" input
 
   if [[ -f $ini ]]; then
     run sudo install -Dm644 -t /etc/ly/dur "$REPO"/ly/dur/*.dur

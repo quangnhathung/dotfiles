@@ -31,6 +31,9 @@ bspc rule -a '*:*:IslandCat:*' manage=off state=floating layer=above
 # Window bubble: Super + drag a window into it to keep it at hand on every workspace.
 ~/.local/bin/window-bubble --daemon >/dev/null 2>&1 &
 
+# Cử chỉ touchpad (3 ngón vuốt lên để mở Window Exposé / overview).
+command -v libinput-gestures >/dev/null && ! pgrep -f libinput-gestures >/dev/null && libinput-gestures >/dev/null 2>&1 &
+
 # Fix lỗi trỏ chuột biến thành dấu X đen trên nền desktop trống
 xsetroot -cursor_name left_ptr &
 

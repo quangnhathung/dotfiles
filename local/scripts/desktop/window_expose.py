@@ -464,12 +464,14 @@ class Overview:
         dt = max(0, (now-self.last_frame) / 1_000_000)
         self.last_frame = now
         if self.closing:
-            self.spread = max(0, self.spread-dt/.20)
-            self.win.set_opacity(max(.01, self.spread))
+            self.spread = max(0, self.spread - dt / .22)
+            ease = self.spread * self.spread * (3 - 2 * self.spread)
+            self.win.set_opacity(max(.01, ease))
         else:
-            self.spread = min(1, self.spread+dt/.32)
+            self.spread = min(1, self.spread + dt / .28)
             if self.opening:
-                self.win.set_opacity(min(1, self.spread*2.5))
+                ease = 1 - (1 - self.spread) ** 3
+                self.win.set_opacity(max(.01, min(1, ease)))
                 self.opening = self.spread < 1
             self.position, self.velocity = advance(self.position, self.velocity, self.goal, dt)
         self.area.queue_draw()
@@ -857,9 +859,17 @@ class Overview:
             empty_void = self.view == VOID and self.bubble.enabled and not self.groups[VOID]
             hint = 'Drag a window to Void to keep it in Bubble' if empty_void else 'Select another workspace or search again'
             text(cr, hint, 0, h/2+36, 16, SUB, w, True)
+        ease = self.spread * self.spread * (3 - 2 * self.spread) if self.closing else 1 - (1 - self.spread) ** 3
         cards = self.positions()
         visible = {(wid, rect[4]) for wid, rect in cards}
         self.sides = {key: value for key, value in self.sides.items() if key in visible}
+        cr.save()
+        if self.spread < 1:
+            scale = .93 + .07 * ease
+            dy = (1 - ease) * h * .055
+            cr.translate(w / 2, h / 2 + dy)
+            cr.scale(scale, scale)
+            cr.translate(-w / 2, -h / 2)
         for wid, rect in cards:
             self.card(cr, wid, rect)
         if self.spread > .7 and not self.closing:
@@ -867,12 +877,17 @@ class Overview:
             for wid, rect in reversed(cards):
                 self.caption(cr, wid, rect, front)
                 front.append(rect)
+        cr.restore()
         if self.drag:
             x, y = self.drag
             left = max(10, min(w - 242, x - 116))
             top = min(h - 155, max(85, y+14))
             self.card(cr, self.pressed, (left, top, 232, 132, 0), ghost=True)
+        cr.save()
+        if self.spread < 1:
+            cr.translate(0, -(1 - ease) * 36)
         self.draw_navigation(cr)
+        cr.restore()
         footer = h - self.bottom*.46
         info = self.message or f'{len(self.results)} window' + ('s' if len(self.results) != 1 else '')
         if len(self.results) > 5:

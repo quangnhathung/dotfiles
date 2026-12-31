@@ -325,6 +325,10 @@ def main():
             if self.overview:
                 self.overview.schedule_refresh()
 
+        def close_expose(self, *_):
+            if self.overview:
+                self.overview.close()
+
         def toggle_expose(self, *_):
             if self.overview:
                 self.overview.close()
@@ -989,7 +993,7 @@ def main():
         app.quit()
         return False
 
-    handlers = {'expose': bubble.toggle_expose,
+    handlers = {'expose': bubble.toggle_expose, 'expose-close': bubble.close_expose,
                 'on': lambda *_: bubble.set_enabled(True), 'off': lambda *_: bubble.set_enabled(False),
                 'release-all': lambda *_: bubble.release_all(), 'stop': stop}
     for name, handler in handlers.items():
