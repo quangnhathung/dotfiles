@@ -124,13 +124,13 @@ def ui_scale(w):
 
 def navigation(w, h, names):
     unit = ui_scale(w)
-    widths = [max(52, 31 + min(12, len(name)) * 7) for name in names.values()]
-    widths[-1] = 66
-    factor = min(unit, w * .97 / (sum(widths) + 12))
+    widths = [max(54, 34 + min(12, len(name)) * 7) for name in names.values()]
+    widths[-1] = 74
+    factor = min(unit, w * .97 / (sum(widths) + 16))
     left = (w - sum(widths) * factor) / 2
     tabs = {}
     for key, width in zip(names, widths):
-        tabs[key] = (left, min(26, h * .029), width * factor, 26 * unit)
+        tabs[key] = (left, min(24, h * .026), width * factor, 32 * unit)
         left += width * factor
     return tabs
 
@@ -660,38 +660,84 @@ class Overview:
 
     def draw_navigation(self, cr):
         x, y, _, h = next(iter(self.tabs.values()))
-        rounded(cr, (x-6, y-4, self.w-2*x+12, h+8), 10, BASE, .78)
+        bar = (x - 8, y - 5, self.w - 2 * x + 16, h + 10)
+        bar_r = bar[3] / 2
+        for spread, alpha in ((6, .16), (2, .22)):
+            rounded(cr, (bar[0] - spread, bar[1] + spread * .4, bar[2] + 2 * spread, bar[3] + spread),
+                    bar_r + spread, BLACK, alpha)
+        rounded(cr, bar, bar_r, BASE, .84)
+        rounded(cr, bar, bar_r, TEXT, .14, 1)
+        muted = (.58, .60, .66)
         for key, rect in self.tabs.items():
             x, y, w, h = rect
-            if key == self.target or key == self.nav:
-                rounded(cr, rect, 7, TEAL if self.target else TEXT, .88, 1.5)
-            if key in (self.view, self.target, self.hover):
-                rounded(cr, rect, 7, TEAL if key == self.target else TEXT,
-                        .18 if key in (self.view, self.target) else .09)
-            label = self.names[key]
-            if key == VOID and not self.bubble.enabled:
-                label = 'Void off'
-            count = str(len(self.groups[key]))
-            size = min(13*self.unit, max(9, w*.23))
-            count_w = layout_for(cr, count, size, w).get_pixel_size()[0]
-            name_w = layout_for(cr, label, size, w-count_w-10).get_pixel_size()[0]
-            start = x+(w-name_w-count_w-6)/2
-            text(cr, label, start, y+h/2, size, TEXT, name_w+1)
-            text(cr, count, start+name_w+6, y+h/2, size, SUB, count_w+1)
+            is_void = key == VOID
+            if is_void and len(self.tabs) > 1:
+                cr.set_source_rgba(*TEXT, .18)
+                cr.set_line_width(1)
+                cr.move_to(round(x) + .5, y + 6)
+                cr.line_to(round(x) + .5, y + h - 6)
+                cr.stroke()
+            pad_l = 6 if is_void and len(self.tabs) > 1 else 3
+            pill = (x + pad_l, y + 1, max(1, w - pad_l - 3), max(1, h - 2))
+            pill_r = pill[3] / 2
+            is_view = key == self.view
+            is_target = key == self.target
+            is_hover = key == self.hover
+            is_nav = key == self.nav
+            accent = TEAL if is_void else TEXT
+            if is_target:
+                rounded(cr, pill, pill_r, TEAL, .22)
+                rounded(cr, pill, pill_r, TEAL, .92, 1.5)
+            elif is_view:
+                rounded(cr, pill, pill_r, accent, .18)
+                rounded(cr, pill, pill_r, accent, .28, 1)
+            elif is_hover:
+                rounded(cr, pill, pill_r, accent, .10)
+            if is_nav and not is_target:
+                rounded(cr, pill, pill_r, TEXT, .85, 1.5)
+            label = 'Void off' if is_void and not self.bubble.enabled else self.names[key]
+            count = len(self.groups[key])
+            size = min(13 * self.unit, max(9.5, (w - 8) * .24))
+            if count > 0:
+                badge_text = str(count)
+                badge_size = max(8.5, size * .82)
+                bt_w, bt_h = layout_for(cr, badge_text, badge_size, pill[2], bold=True).get_pixel_size()
+                badge_h = max(bt_h + 2, size * 1.18)
+                badge_w = max(badge_h, bt_w + 10)
+                gap = 6
+                name_w = layout_for(cr, label, size, max(1, pill[2] - badge_w - gap - 10),
+                                    bold=is_view).get_pixel_size()[0]
+                start = pill[0] + (pill[2] - name_w - gap - badge_w) / 2
+            else:
+                name_w = layout_for(cr, label, size, max(1, pill[2] - 10), bold=is_view).get_pixel_size()[0]
+                start = pill[0] + (pill[2] - name_w) / 2
+            active_look = is_view or is_target or is_hover or is_nav or count > 0 or key in self.active
+            label_color = (TEAL if is_void else TEXT) if active_look else muted
+            text(cr, label, start, y + h / 2, size, label_color, name_w + 1, bold=is_view)
+            if count > 0:
+                bx = start + name_w + gap
+                by = y + (h - badge_h) / 2
+                rounded(cr, (bx, by, badge_w, badge_h), badge_h / 2, accent,
+                        .20 if is_view or is_void else .13)
+                text(cr, badge_text, bx, y + h / 2, badge_size, accent, badge_w, center=True, bold=True)
             if key in self.active:
-                rounded(cr, (start+name_w/2-7, y+h-3, 14, 2), 1, TEXT)
+                rounded(cr, (pill[0] + pill[2] / 2 - 7, y + h - 4, 14, 2.5), 1.25,
+                        TEAL if is_view else TEXT, .95 if is_view else .65)
         key = None if self.drag else self.hover or self.nav
         if key in self.tabs and key != VOID and self.groups[key]:
             x, y, w, h = self.tabs[key]
-            pw = min(self.h*.20, 160*self.unit)
-            px = max(6, min(self.w-pw-6, x+(w-pw)/2))
-            py = y+h+13
-            rounded(cr, (px-4, py-4, pw+8, pw*.56+8), 10, BASE, .94)
+            pw = min(self.h * .20, 160 * self.unit)
+            px = max(6, min(self.w - pw - 6, x + (w - pw) / 2))
+            py = y + h + 16
+            box = (px - 6, py - 6, pw + 12, pw * .56 + 12)
+            rounded(cr, (box[0] - 4, box[1] + 4, box[2] + 8, box[3] + 6), 14, BLACK, .24)
+            rounded(cr, box, 12, BASE, .94)
+            rounded(cr, box, 12, TEXT, .14, 1)
             group = self.groups[key]
-            cols, rows = min(2, len(group)), min(2, math.ceil(len(group)/2))
+            cols, rows = min(2, len(group)), min(2, math.ceil(len(group) / 2))
             for i, wid in enumerate(group[:4]):
-                sw, sh = pw/cols, pw*.56/rows
-                tile = px + i%cols*sw, py + i//cols*sh, sw-1, sh-1
+                sw, sh = pw / cols, pw * .56 / rows
+                tile = px + i % cols * sw, py + i // cols * sh, sw - 2, sh - 2
                 image = self.previews.images.get(wid) or self.icon(self.items[wid])
                 if image:
                     paint(cr, image, tile)
